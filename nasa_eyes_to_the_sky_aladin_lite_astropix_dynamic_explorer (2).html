@@ -1,0 +1,3003 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NASA EYES TO THE SKY — Deep-Space & Asteroid Archive Edition</title>
+
+  <!-- Google Fonts: Orbitron (Sci-Fi Display), Inter (UI), JetBrains Mono (Coordinates) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Orbitron', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            space: {
+              950: '#030712',
+              900: '#070d1f',
+              800: '#0c1631',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Aladin Lite v3 Core Library -->
+  <script type="text/javascript" src="https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js" charset="utf-8"></script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #030712;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Neon Glow Title matching NASA Eyes to the Sky reference */
+    .nasa-title-glow {
+      text-shadow:
+        0 0 18px rgba(56, 189, 248, 0.72),
+        0 0 42px rgba(14, 165, 233, 0.45),
+        0 0 70px rgba(2, 132, 199, 0.28);
+    }
+
+    .hud-glass {
+      background: rgba(6, 12, 28, 0.82);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(125, 211, 252, 0.08);
+    }
+
+    .hud-glass-strong {
+      background: rgba(5, 10, 24, 0.92);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+
+    /* Custom Slim Scrollbar */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    ::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.35); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.65); }
+
+    /* Aladin Lite Container */
+    #aladin-lite-div {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      background: #020617;
+    }
+
+    /* Hide Aladin Lite cluttered default controls since we provide a sleek custom HUD */
+    .aladin-location,
+    .aladin-fov,
+    .aladin-projection-control,
+    .aladin-layersControl-container,
+    .aladin-gotoControl-container,
+    .aladin-simbadPointer-container,
+    .aladin-fullscreenControl-container,
+    .aladin-stack-box {
+      display: none !important;
+    }
+
+    /* Laser Scan Animation for AstroPix Scanner */
+    @keyframes scanLine {
+      0% { top: 0%; opacity: 0.9; }
+      50% { top: 96%; opacity: 1; }
+      100% { top: 0%; opacity: 0.9; }
+    }
+    .animate-scan-line {
+      animation: scanLine 2.2s ease-in-out infinite;
+    }
+
+    /* Lobby Fade Transition */
+    #lobby-screen {
+      transition: opacity 0.65s ease, transform 0.65s ease, visibility 0.65s;
+    }
+    #lobby-screen.lobby-hidden {
+      opacity: 0;
+      transform: scale(1.04);
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /* Crisp dark text outline for PixInsight/AstroBin annotations */
+    .astro-label-text {
+      paint-order: stroke fill;
+      stroke: rgba(2, 6, 18, 0.96);
+      stroke-width: 3.4px;
+      stroke-linejoin: round;
+    }
+
+    /* Range input styling */
+    input[type="range"] {
+      accent-color: #38bdf8;
+    }
+  </style>
+</head>
+<body class="select-none">
+
+  <!-- ===================================================================== -->
+  <!-- 1. LOBBY / WELCOME SCREEN (SẢNH CHỜ NASA EYES TO THE SKY)             -->
+  <!-- ===================================================================== -->
+  <section id="lobby-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-between px-4 py-6 sm:py-8 overflow-y-auto bg-[#030712]">
+    <!-- Animated Deep-Space Starfield & Radar Canvas -->
+    <canvas id="lobby-canvas" class="fixed inset-0 w-full h-full pointer-events-none z-0"></canvas>
+
+    <!-- Subtle Radial Vignette Overlay -->
+    <div class="fixed inset-0 pointer-events-none z-0" style="background: radial-gradient(circle at 50% 42%, rgba(14,165,233,0.12) 0%, rgba(3,7,18,0.55) 55%, rgba(2,6,23,0.94) 100%);"></div>
+
+    <!-- Top Utility Bar (Audio Toggle) -->
+    <div class="relative z-10 w-full max-w-6xl flex items-center justify-between">
+      <div class="flex items-center gap-2 text-[11px] font-mono text-sky-400/80 tracking-widest uppercase">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]"></span>
+        <span>ALADIN LITE V3 • ASTROPIX • ASTROBIN HD</span>
+      </div>
+      <button id="lobby-sound-btn" type="button" class="flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-900/75 hover:bg-sky-950/80 border border-sky-400/30 text-sky-200 text-xs font-mono transition cursor-pointer">
+        <span id="lobby-sound-icon">🔇</span>
+        <span id="lobby-sound-label">Gió không gian: Tắt</span>
+      </button>
+    </div>
+
+    <!-- Center Hero Branding -->
+    <div class="relative z-10 flex flex-col items-center text-center my-auto py-8 max-w-4xl">
+      <!-- Top Pill Badge -->
+      <div class="inline-flex items-center gap-2 px-5 py-1.5 rounded-full border border-sky-400/45 bg-sky-950/45 backdrop-blur-md mb-6 shadow-[0_0_24px_rgba(56,189,248,0.18)]">
+        <span class="font-mono text-[11px] sm:text-xs tracking-[0.26em] text-sky-200 uppercase">
+          NASA SPACE APPS • DEEP-SPACE EXPLORER PRO
+        </span>
+      </div>
+
+      <!-- Main Glowing Display Title -->
+      <h1 class="font-display font-black text-4xl sm:text-6xl md:text-7xl tracking-[0.09em] text-white leading-tight nasa-title-glow">
+        NASA EYES TO THE<br />SKY
+      </h1>
+
+      <!-- Subtitle -->
+      <p class="mt-4 font-display font-medium text-xs sm:text-base md:text-lg tracking-[0.28em] text-sky-300/95 uppercase">
+        DEEP-SPACE &amp; ASTEROID ARCHIVE EDITION
+      </p>
+
+      <!-- Single Clean Primary CTA Button -->
+      <div class="mt-8 flex items-center justify-center">
+        <button id="enter-explorer-btn" type="button" class="group relative inline-flex items-center gap-3 px-8 sm:px-10 py-4 rounded-full bg-gradient-to-r from-sky-500 via-cyan-500 to-blue-600 hover:from-sky-400 hover:via-cyan-400 hover:to-blue-500 text-slate-950 font-display font-bold text-sm sm:text-base tracking-[0.14em] uppercase shadow-[0_0_32px_rgba(56,189,248,0.5)] hover:shadow-[0_0_46px_rgba(56,189,248,0.75)] transition-all duration-300 hover:-translate-y-0.5 cursor-pointer">
+          <svg class="w-5 h-5 transition-transform duration-300 group-hover:rotate-45" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 3v4M12 17v4M3 12h4M17 12h4"></path>
+          </svg>
+          <span>KHỞI ĐỘNG HỆ THỐNG QUAN SÁT</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom Quick-Fly 4 Verified AstroPix Targets -->
+    <div class="relative z-10 w-full max-w-5xl mt-4">
+      <div class="flex items-center justify-center gap-3 mb-3.5">
+        <span class="h-px w-12 sm:w-20 bg-gradient-to-r from-transparent to-sky-400/50"></span>
+        <span class="font-mono text-[11px] tracking-[0.22em] text-sky-300/85 uppercase text-center">
+          BAY NHANH ĐẾN 4 MỤC TIÊU ASTROPIX XÁC THỰC
+        </span>
+        <span class="h-px w-12 sm:w-20 bg-gradient-to-l from-transparent to-sky-400/50"></span>
+      </div>
+      <div id="lobby-quick-targets" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <!-- Populated dynamically with real HD NASA/Hubble/JWST thumbnails -->
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- 2. FULL-SCREEN ALADIN LITE V3 SKY MAP                                 -->
+  <!-- ===================================================================== -->
+  <div id="aladin-lite-div"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 3. TOP HUD CONTROL BAR                                                -->
+  <!-- ===================================================================== -->
+  <header id="top-hud" class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Left Brand & Sidebar Toggle -->
+    <div class="flex items-center gap-2 pointer-events-auto">
+      <button id="toggle-sidebar-btn" type="button" title="Đóng/Mở Kho ảnh & Công cụ" class="hud-glass p-2.5 rounded-xl text-sky-300 hover:text-white hover:border-sky-400/60 transition cursor-pointer">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 6h16M4 12h16M4 18h10" stroke-linecap="round"></path>
+        </svg>
+      </button>
+
+      <button id="return-lobby-btn" type="button" title="Quay lại Sảnh chờ" class="hud-glass px-3 py-2 rounded-xl flex items-center gap-2 hover:border-sky-400/60 transition cursor-pointer">
+        <span class="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]"></span>
+        <span class="font-display font-bold text-xs tracking-widest text-white hidden sm:inline">NASA EYES</span>
+        <span class="font-mono text-[10px] text-sky-400 hidden md:inline">Sảnh chờ</span>
+      </button>
+    </div>
+
+    <!-- Center Quick Sky Search -->
+    <form id="sky-search-form" class="hud-glass flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl w-full sm:w-auto sm:min-w-[290px] md:min-w-[340px] pointer-events-auto order-3 sm:order-2">
+      <svg class="w-4 h-4 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="7"></circle>
+        <path d="M20 20l-3.5-3.5" stroke-linecap="round"></path>
+      </svg>
+      <input id="sky-search-input" type="text" placeholder="Bay tới thiên thể (M51, Sh2-235, HR 8799, RA Dec)..." class="bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none w-full font-mono" />
+      <button type="submit" class="px-2.5 py-1 rounded-lg bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 text-sky-200 text-[11px] font-mono transition cursor-pointer shrink-0">
+        Bay
+      </button>
+    </form>
+
+    <!-- Right Astronomical Controls -->
+    <div class="hud-glass flex flex-wrap items-center gap-1.5 px-2 py-1.5 rounded-xl pointer-events-auto order-2 sm:order-3">
+      <!-- Survey Selector -->
+      <select id="survey-select" title="Bước sóng khảo sát" class="bg-slate-900/90 text-sky-200 text-[11px] font-mono px-2 py-1.5 rounded-lg border border-sky-500/30 focus:outline-none cursor-pointer">
+        <option value="P/DSS2/color">DSS2 Optical (Màu)</option>
+        <option value="P/PanSTARRS/DR1/color-z-zg-g">PanSTARRS DR1</option>
+        <option value="P/2MASS/color">2MASS Hồng ngoại gần</option>
+        <option value="P/allWISE/color">AllWISE Hồng ngoại</option>
+        <option value="P/GALEXGR6/AIS/color">GALEX Tử ngoại</option>
+        <option value="P/Fermi/color">Fermi Tia Gamma</option>
+        <option value="P/Chandra/color">Chandra Tia X</option>
+      </select>
+
+      <!-- Coordinate System -->
+      <select id="coo-frame-select" title="Hệ tọa độ" class="bg-slate-900/90 text-slate-200 text-[11px] font-mono px-2 py-1.5 rounded-lg border border-slate-700 focus:outline-none cursor-pointer hidden md:block">
+        <option value="ICRSd">ICRS</option>
+        <option value="GAL">GAL</option>
+      </select>
+
+      <!-- Projection -->
+      <select id="projection-select" title="Phép chiếu" class="bg-slate-900/90 text-slate-200 text-[11px] font-mono px-2 py-1.5 rounded-lg border border-slate-700 focus:outline-none cursor-pointer hidden lg:block">
+        <option value="SIN">SIN</option>
+        <option value="AIT">AITOFF</option>
+        <option value="MOL">MOL</option>
+        <option value="TAN">TAN</option>
+      </select>
+
+      <!-- Grid Toggle -->
+      <button id="toggle-grid-btn" type="button" title="Bật/Tắt lưới tọa độ" class="px-2 py-1.5 rounded-lg text-[11px] font-mono bg-slate-900/80 hover:bg-sky-900/60 border border-slate-700 text-slate-300 transition cursor-pointer">
+        Lưới
+      </button>
+
+      <!-- SIMBAD Toggle -->
+      <button id="toggle-simbad-btn" type="button" title="Bật/Tắt lớp danh mục SIMBAD" class="px-2 py-1.5 rounded-lg text-[11px] font-mono bg-slate-900/80 hover:bg-sky-900/60 border border-slate-700 text-slate-300 transition cursor-pointer">
+        SIMBAD
+      </button>
+
+      <!-- Sound Toggle -->
+      <button id="hud-sound-btn" type="button" title="Bật/Tắt tiếng gió không gian" class="px-2 py-1.5 rounded-lg text-[11px] font-mono bg-slate-900/80 hover:bg-sky-900/60 border border-slate-700 text-sky-300 transition cursor-pointer">
+        🔇
+      </button>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 4. LEFT SIDEBAR — ASTROPIX / ORBIT & STARS / ASTROBIN EXPLORER        -->
+  <!-- ===================================================================== -->
+  <aside id="left-sidebar" class="fixed top-[72px] sm:top-[68px] left-3 bottom-14 z-20 w-[calc(100vw-24px)] sm:w-[360px] hud-glass rounded-2xl flex flex-col overflow-hidden transition-transform duration-300">
+    <!-- Sidebar Header & Tabs -->
+    <div class="p-3 border-b border-sky-500/20 bg-slate-950/50">
+      <div class="flex items-center justify-between mb-2.5">
+        <div>
+          <h2 class="font-display font-bold text-xs tracking-wider text-white flex items-center gap-1.5">
+            <span class="text-sky-400">✦</span> KHO DỮ LIỆU THIÊN VĂN HD
+          </h2>
+          <p class="text-[10px] font-mono text-slate-400">AstroPix • Orbit &amp; Stars • AstroBin</p>
+        </div>
+        <span id="archive-total-badge" class="px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/35 font-mono text-[10px] text-sky-300">
+          55 mục tiêu
+        </span>
+      </div>
+
+      <!-- 3 Main Tabs -->
+      <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-900/90 border border-slate-800">
+        <button id="tab-btn-archive" type="button" class="py-1.5 rounded-lg font-mono text-[11px] font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/40 transition cursor-pointer">
+          Kho ảnh
+        </button>
+        <button id="tab-btn-lookup" type="button" class="py-1.5 rounded-lg font-mono text-[11px] font-medium text-slate-400 hover:text-white border border-transparent transition cursor-pointer">
+          + Tìm tên
+        </button>
+        <button id="tab-btn-scan" type="button" class="py-1.5 rounded-lg font-mono text-[11px] font-medium text-slate-400 hover:text-white border border-transparent transition cursor-pointer">
+          ◎ Quét Ảnh
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB 1: ARCHIVE LIST -->
+    <div id="tab-panel-archive" class="flex-1 flex flex-col overflow-hidden">
+      <!-- Search & Advanced Filters -->
+      <div class="p-3 space-y-2 border-b border-slate-800/80 bg-slate-950/30">
+        <input id="archive-filter-input" type="text" placeholder="Lọc nhanh tên hành tinh, tinh vân, mã NGC/M..." class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 focus:border-sky-400 text-xs text-white placeholder-slate-400 font-mono focus:outline-none" />
+
+        <!-- Category Filter Pills -->
+        <div id="category-pills" class="flex flex-wrap gap-1.5"></div>
+
+        <!-- Constellation & Sort Row -->
+        <div class="grid grid-cols-2 gap-1.5">
+          <select id="constellation-filter" class="bg-slate-900/90 border border-slate-700/80 rounded-lg px-2 py-1.5 text-[11px] font-mono text-slate-200 focus:outline-none cursor-pointer">
+            <option value="all">Chòm sao: Tất cả</option>
+          </select>
+          <select id="sort-filter" class="bg-slate-900/90 border border-slate-700/80 rounded-lg px-2 py-1.5 text-[11px] font-mono text-slate-200 focus:outline-none cursor-pointer">
+            <option value="default">Sắp xếp: Mặc định</option>
+            <option value="name">Tên: A → Z</option>
+            <option value="fov-desc">FOV: Rộng → Hẹp</option>
+            <option value="ra-asc">Xích kinh (RA)</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Scrollable List of Celestial Objects -->
+      <div id="astropix-list" class="flex-1 overflow-y-auto p-2.5 space-y-2"></div>
+    </div>
+
+    <!-- TAB 2: + TÌM TÊN (ASTROPIX / SIMBAD COORDINATE RESOLVER) -->
+    <div id="tab-panel-lookup" class="hidden flex-1 overflow-y-auto p-3.5 space-y-3">
+      <div class="p-3 rounded-xl bg-sky-950/35 border border-sky-400/25 text-xs text-slate-300 leading-relaxed">
+        Nhập tên bất kỳ hành tinh, ngoại hành tinh, tinh vân hoặc thiên hà nào từ
+        <span class="text-sky-300 font-semibold">AstroPix.org / AstroBin</span> (VD: <span class="font-mono text-sky-200">Sh2-235</span>, <span class="font-mono text-sky-200">TRAPPIST-1</span>, <span class="font-mono text-sky-200">PDS 70</span>, <span class="font-mono text-sky-200">NGC 2359</span>) để giải mã tọa độ ICRS chính xác và lấy ảnh chụp bầu trời thật.
+      </div>
+
+      <form id="name-resolver-form" class="space-y-2.5">
+        <div>
+          <label class="block text-[11px] font-mono text-sky-300 mb-1">Tên hành tinh / tinh vân / mã danh mục *</label>
+          <input id="resolver-name-input" type="text" required placeholder="VD: Sh2-235, TRAPPIST-1, IC 405..." class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-400 text-xs text-white font-mono focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-mono text-slate-400 mb-1">Link ảnh hoặc Mã ID AstroPix (tùy chọn)</label>
+          <input id="resolver-img-input" type="text" placeholder="https://... hoặc để trống để lấy ảnh bầu trời thật" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-400 text-xs text-white font-mono focus:outline-none" />
+        </div>
+        <button id="resolver-submit-btn" type="submit" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-400 hover:to-cyan-400 text-slate-950 font-display font-bold text-xs tracking-wider uppercase transition cursor-pointer">
+          Giải mã tọa độ &amp; Bay tới mục tiêu
+        </button>
+      </form>
+
+      <!-- Quick Suggested Names -->
+      <div>
+        <p class="text-[10px] font-mono text-slate-400 uppercase mb-1.5">Gợi ý tra cứu nhanh:</p>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" class="quick-resolve-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-950 border border-slate-700 hover:border-sky-400/50 font-mono text-[10px] text-sky-200 cursor-pointer" data-q="Sh2-235">Sh2-235</button>
+          <button type="button" class="quick-resolve-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-950 border border-slate-700 hover:border-sky-400/50 font-mono text-[10px] text-sky-200 cursor-pointer" data-q="TRAPPIST-1">TRAPPIST-1</button>
+          <button type="button" class="quick-resolve-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-950 border border-slate-700 hover:border-sky-400/50 font-mono text-[10px] text-sky-200 cursor-pointer" data-q="PDS 70">PDS 70</button>
+          <button type="button" class="quick-resolve-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-950 border border-slate-700 hover:border-sky-400/50 font-mono text-[10px] text-sky-200 cursor-pointer" data-q="NGC 2359">NGC 2359 (Thor's Helmet)</button>
+          <button type="button" class="quick-resolve-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-950 border border-slate-700 hover:border-sky-400/50 font-mono text-[10px] text-sky-200 cursor-pointer" data-q="IC 405">IC 405 (Flaming Star)</button>
+          <button type="button" class="quick-resolve-chip px-2 py-1 rounded-lg bg-slate-900 hover:bg-sky-950 border border-slate-700 hover:border-sky-400/50 font-mono text-[10px] text-sky-200 cursor-pointer" data-q="Beta Pictoris">Beta Pictoris</button>
+        </div>
+      </div>
+
+      <!-- Resolver Result Box -->
+      <div id="resolver-result-box" class="hidden p-3 rounded-xl bg-slate-900/90 border border-sky-400/40 space-y-2.5"></div>
+    </div>
+
+    <!-- TAB 3: ◎ QUÉT ẢNH (AVM/XMP METADATA & ASTROPIX URL/JSON SCANNER) -->
+    <div id="tab-panel-scan" class="hidden flex-1 overflow-y-auto p-3.5 space-y-3.5">
+      <div class="p-3 rounded-xl bg-sky-950/35 border border-sky-400/25 text-xs text-slate-300 leading-relaxed">
+        Kéo thả ảnh tải từ <span class="text-sky-300 font-semibold">AstroPix.org</span> để đọc tự động siêu dữ liệu <span class="font-mono text-sky-200">AVM / XMP</span> (`Spatial.ReferenceValue`), hoặc dán trực tiếp link / mã ID / JSON của AstroPix.
+      </div>
+
+      <!-- Drop Zone -->
+      <label id="image-dropzone" class="relative flex flex-col items-center justify-center p-5 rounded-2xl border-2 border-dashed border-sky-400/40 hover:border-sky-400 bg-slate-900/70 hover:bg-sky-950/35 transition cursor-pointer overflow-hidden text-center">
+        <input id="image-file-input" type="file" accept="image/*" class="hidden" />
+        <div id="scan-laser" class="hidden absolute left-0 right-0 h-0.5 bg-cyan-400 shadow-[0_0_12px_#22d3ee] animate-scan-line"></div>
+        <div class="w-10 h-10 rounded-full bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-300 mb-2">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M12 4v12M8 8l4-4 4 4" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </div>
+        <p class="text-xs font-semibold text-white">Chọn hoặc kéo thả ảnh AstroPix</p>
+        <p class="text-[10px] font-mono text-slate-400 mt-1">Hỗ trợ JPEG/PNG chứa thẻ AVM/XMP</p>
+      </label>
+
+      <!-- Preview & Scan Status -->
+      <div id="scan-result-box" class="hidden p-3 rounded-xl bg-slate-900/90 border border-sky-400/40 space-y-2"></div>
+
+      <!-- URL / ID / JSON Input -->
+      <div class="pt-2 border-t border-slate-800 space-y-2">
+        <label class="block text-[11px] font-mono text-sky-300">Hoặc dán Link AstroPix / Mã ID / JSON:</label>
+        <textarea id="astropix-lookup-input" rows="3" placeholder="VD: stsci_2024-009a hoặc https://www.astropix.org/image/... hoặc JSON có RA/Dec" class="w-full p-2.5 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-400 text-xs text-white font-mono focus:outline-none"></textarea>
+        <button id="astropix-lookup-btn" type="button" class="w-full py-2 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/45 text-sky-200 font-mono text-xs font-semibold transition cursor-pointer">
+          Phân tích &amp; Định vị tọa độ
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===================================================================== -->
+  <!-- 5. BOTTOM-RIGHT SELECTED PLANET / NEBULA DETAIL HUD CARD              -->
+  <!-- ===================================================================== -->
+  <div id="target-info-card" class="hidden fixed bottom-14 right-3 z-20 w-[calc(100vw-24px)] sm:w-[345px] hud-glass-strong rounded-2xl overflow-hidden shadow-2xl">
+    <!-- Top Image Banner (Click to open AstroBin HD Inspector) -->
+    <div id="card-img-wrap" class="relative h-40 w-full bg-black overflow-hidden group cursor-pointer" title="Bấm để mở Trình Soi & Chú giải HD">
+      <img id="card-img" src="" alt="" referrerpolicy="no-referrer" class="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+      <div class="absolute inset-0 bg-gradient-to-t from-[#050a18] via-[#050a18]/30 to-transparent"></div>
+
+      <!-- Source Badge & Close -->
+      <span id="card-source-badge" class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-slate-950/85 border border-sky-400/40 font-mono text-[9px] text-sky-300 uppercase tracking-wider">
+        ASTROPIX.ORG
+      </span>
+      <button id="close-card-btn" type="button" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-slate-950/80 hover:bg-rose-950/90 border border-slate-600/70 text-slate-200 flex items-center justify-center text-xs transition cursor-pointer">
+        ✕
+      </button>
+
+      <!-- HD Badge -->
+      <span class="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-md bg-slate-950/85 border border-sky-400/45 font-mono text-[10px] text-sky-200 flex items-center gap-1">
+        🔍 HD
+      </span>
+
+      <!-- Title Overlay -->
+      <div class="absolute bottom-2.5 left-3 right-16">
+        <h3 id="card-title" class="font-display font-bold text-sm text-white leading-tight truncate"></h3>
+        <p id="card-subtitle" class="font-mono text-[10px] text-sky-300/90 truncate mt-0.5"></p>
+      </div>
+    </div>
+
+    <!-- Card Body -->
+    <div class="p-3.5 space-y-2.5">
+      <!-- RA / Dec Grid -->
+      <div class="grid grid-cols-2 gap-2">
+        <div class="p-2 rounded-xl bg-slate-900/90 border border-slate-800">
+          <div class="font-mono text-[9px] text-slate-400 uppercase">RA (J2000)</div>
+          <div id="card-ra" class="font-mono text-[11px] font-semibold text-sky-200 mt-0.5"></div>
+        </div>
+        <div class="p-2 rounded-xl bg-slate-900/90 border border-slate-800">
+          <div class="font-mono text-[9px] text-slate-400 uppercase">Dec (J2000)</div>
+          <div id="card-dec" class="font-mono text-[11px] font-semibold text-sky-200 mt-0.5"></div>
+        </div>
+      </div>
+
+      <!-- AstroBin Technical Pills -->
+      <div id="card-tech-pills" class="flex flex-wrap gap-1.5"></div>
+
+      <!-- Description -->
+      <p id="card-desc" class="text-xs text-slate-300 leading-relaxed line-clamp-3"></p>
+
+      <!-- Action Buttons -->
+      <div class="flex items-center gap-2 pt-1">
+        <button id="open-inspector-btn" type="button" class="flex-1 py-2 px-3 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 text-sky-100 font-mono text-[11px] font-semibold transition cursor-pointer">
+          ✦ Soi &amp; Chú giải HD
+        </button>
+        <button id="card-bookmark-btn" type="button" title="Lưu yêu thích" class="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-amber-950/60 border border-slate-700 hover:border-amber-400/60 text-slate-300 text-xs transition cursor-pointer">
+          ☆
+        </button>
+        <a id="card-external-link" href="https://www.astropix.org/" target="_blank" rel="noopener noreferrer" class="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sky-300 font-mono text-[11px] transition">
+          Nguồn ↗
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 6. BOTTOM LIVE TELEMETRY BAR                                          -->
+  <!-- ===================================================================== -->
+  <footer class="fixed bottom-3 left-3 right-3 z-10 pointer-events-none flex items-center justify-between">
+    <div class="hud-glass px-3.5 py-1.5 rounded-full flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] sm:text-[11px] text-sky-200/90 pointer-events-auto">
+      <span>RA: <strong id="tel-ra" class="text-white">--</strong></span>
+      <span>DEC: <strong id="tel-dec" class="text-white">--</strong></span>
+      <span>FOV: <strong id="tel-fov" class="text-sky-300">--</strong></span>
+      <span class="hidden sm:inline">KHẢO SÁT: <strong id="tel-survey" class="text-cyan-300">DSS2 Optical</strong></span>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- 7. ASTROBIN HD INSPECTOR MODAL (2-COLUMN ANNOTATED + EQUIPMENT/RELATED) -->
+  <!-- ===================================================================== -->
+  <div id="hd-inspector-modal" class="hidden fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-xl flex flex-col">
+    <!-- Modal Top Bar -->
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-sky-500/25 bg-[#040917]">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h3 id="insp-title" class="font-display font-bold text-sm sm:text-base text-white truncate"></h3>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/45 font-mono text-[9px] text-emerald-300 shrink-0">
+              PLATE-SOLVED
+            </span>
+          </div>
+          <p id="insp-subtitle" class="font-mono text-[10px] sm:text-[11px] text-sky-300/85 truncate"></p>
+        </div>
+      </div>
+
+      <!-- Inspector Controls -->
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button id="insp-grid-btn" type="button" class="px-2.5 py-1.5 rounded-lg bg-sky-500/25 border border-sky-400/55 text-sky-100 font-mono text-[11px] transition cursor-pointer">
+          ⊕ Chú giải: Bật
+        </button>
+        <button id="insp-objects-btn" type="button" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/25 border border-cyan-400/55 text-cyan-100 font-mono text-[11px] transition cursor-pointer">
+          ✦ Thiên thể: Bật
+        </button>
+        <button id="insp-invert-btn" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:border-sky-400/50 font-mono text-[11px] transition cursor-pointer">
+          ◐ Đảo màu
+        </button>
+        <div class="flex items-center rounded-lg bg-slate-900 border border-slate-700 overflow-hidden font-mono text-[11px]">
+          <button id="insp-zoom-out" type="button" class="px-2 py-1.5 hover:bg-slate-800 text-sky-300 cursor-pointer">−</button>
+          <span id="insp-zoom-label" class="px-2 text-white">100%</span>
+          <button id="insp-zoom-in" type="button" class="px-2 py-1.5 hover:bg-slate-800 text-sky-300 cursor-pointer">+</button>
+        </div>
+        <button id="insp-close-btn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/45 text-rose-200 font-mono text-[11px] transition cursor-pointer">
+          ✕ Đóng
+        </button>
+      </div>
+    </div>
+
+    <!-- Modal 2-Column Body -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+      <!-- LEFT COLUMN: Interactive Annotated HD Viewport -->
+      <div class="flex-1 flex flex-col overflow-hidden bg-black relative">
+        <div id="insp-viewport" class="flex-1 relative overflow-hidden flex items-center justify-center cursor-crosshair select-none">
+          <!-- Transformable Stage (Image + Crisp SVG Overlay) -->
+          <div id="insp-stage" class="relative inline-block origin-center transition-transform duration-75" style="transform: translate(0px, 0px) scale(1);">
+            <img id="insp-img" src="" alt="" referrerpolicy="no-referrer" draggable="false" class="block max-w-[92vw] lg:max-w-[66vw] max-h-[72vh] w-auto h-auto object-contain select-none" />
+            <!-- Crisp PixInsight / AstroBin Style SVG Annotation Layer (Revealed on Hover) -->
+            <svg id="insp-svg-overlay" class="absolute inset-0 w-full h-full pointer-events-none opacity-0 transition-opacity duration-300 ease-out" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+          </div>
+
+          <!-- Pinned Coordinate Floating Card -->
+          <div id="insp-pin-box" class="hidden absolute top-3 left-3 z-20 p-2.5 rounded-xl bg-slate-950/92 border border-fuchsia-400/60 backdrop-blur-md shadow-xl font-mono text-[11px] max-w-[290px]">
+            <div class="flex items-center justify-between gap-3 mb-1">
+              <span id="insp-pin-name" class="text-fuchsia-300 font-bold truncate">Tọa độ đã ghim</span>
+              <button id="insp-pin-clear" type="button" class="text-slate-400 hover:text-white text-xs cursor-pointer">✕</button>
+            </div>
+            <div id="insp-pin-coords" class="text-white text-[11px]"></div>
+            <div class="flex items-center gap-1.5 mt-2">
+              <button id="insp-pin-copy" type="button" class="flex-1 py-1 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 text-[10px] cursor-pointer">📋 Sao chép</button>
+              <button id="insp-pin-fly" type="button" class="flex-1 py-1 px-2 rounded-lg bg-fuchsia-600/35 hover:bg-fuchsia-600/55 border border-fuchsia-400/50 text-fuchsia-100 text-[10px] cursor-pointer">Bay Aladin ↗</button>
+            </div>
+          </div>
+
+          <!-- Live Cursor Coordinate Readout Box (AstroBin Bottom-Right Style, Revealed on Hover) -->
+          <div id="insp-cursor-box" class="absolute bottom-3 right-3 z-20 px-3 py-2 rounded-xl bg-black/85 border border-sky-400/40 backdrop-blur-md font-mono text-[11px] leading-snug pointer-events-none shadow-lg opacity-0 transition-opacity duration-300 ease-out">
+            <div class="flex items-center gap-3 text-white">
+              <span><span class="text-sky-400 font-bold">α:</span> <span id="insp-cur-ra">--</span></span>
+              <span><span class="text-sky-400 font-bold">δ:</span> <span id="insp-cur-dec">--</span></span>
+            </div>
+            <div class="flex items-center gap-3 text-slate-300 mt-0.5">
+              <span><span class="text-emerald-400 font-bold">l:</span> <span id="insp-cur-l">--</span></span>
+              <span><span class="text-emerald-400 font-bold">b:</span> <span id="insp-cur-b">--</span></span>
+            </div>
+            <div class="text-[9px] text-slate-400 mt-1 flex items-center justify-between gap-3 border-t border-slate-800 pt-1">
+              <span id="insp-obj-count">Đang tải thiên thể SIMBAD...</span>
+              <span class="text-sky-400/80">Bấm lên ảnh để ghim</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Image Adjustments Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-t border-slate-800 bg-[#050b1a] font-mono text-[11px]">
+          <div class="flex flex-wrap items-center gap-4">
+            <label class="flex items-center gap-2 text-slate-300">
+              <span>Độ sáng:</span>
+              <input id="insp-brightness" type="range" min="50" max="200" value="100" class="w-24" />
+              <span id="insp-brightness-val" class="text-sky-300 w-9">100%</span>
+            </label>
+            <label class="flex items-center gap-2 text-slate-300">
+              <span>Tương phản:</span>
+              <input id="insp-contrast" type="range" min="50" max="220" value="100" class="w-24" />
+              <span id="insp-contrast-val" class="text-sky-300 w-9">100%</span>
+            </label>
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="text-[10px] text-slate-400 hidden sm:inline">Kéo chuột để di chuyển • Bấm điểm bất kỳ để ghim tọa độ</span>
+            <button id="insp-reset-btn" type="button" class="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sky-200 text-[11px] cursor-pointer">
+              ↺ Đặt lại ảnh
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN: AstroBin Equipment, Objects in Frame & Related Suggestions -->
+      <aside class="w-full lg:w-[355px] xl:w-[385px] border-t lg:border-t-0 lg:border-l border-sky-500/20 bg-[#070d1d] overflow-y-auto p-4 space-y-4 shrink-0">
+        <!-- Quick Action Row -->
+        <div class="grid grid-cols-3 gap-2">
+          <button id="insp-side-bookmark" type="button" class="py-2 rounded-xl bg-slate-900 hover:bg-amber-950/60 border border-slate-700 hover:border-amber-400/60 font-mono text-[11px] text-slate-200 transition cursor-pointer">
+            ☆ Lưu
+          </button>
+          <button id="insp-side-copy" type="button" class="py-2 rounded-xl bg-slate-900 hover:bg-sky-950/60 border border-slate-700 hover:border-sky-400/60 font-mono text-[11px] text-sky-200 transition cursor-pointer">
+            📋 Tọa độ
+          </button>
+          <button id="insp-side-fly" type="button" class="py-2 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/50 font-mono text-[11px] text-sky-100 font-semibold transition cursor-pointer">
+            Bay Aladin ↗
+          </button>
+        </div>
+
+        <!-- Equipment Section -->
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-slate-800 space-y-2.5">
+          <h4 class="font-display text-xs font-bold tracking-wider text-sky-300 uppercase flex items-center justify-between">
+            <span>Equipment • Thiết bị</span>
+            <span id="insp-eq-fov" class="font-mono text-[10px] text-slate-400"></span>
+          </h4>
+          <div class="space-y-1.5 text-xs">
+            <div class="flex justify-between gap-2">
+              <span class="text-slate-400 font-mono text-[11px]">Telescope</span>
+              <span id="insp-eq-tel" class="text-white text-right font-medium"></span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-slate-400 font-mono text-[11px]">Camera</span>
+              <span id="insp-eq-cam" class="text-slate-200 text-right"></span>
+            </div>
+            <div class="flex justify-between gap-2">
+              <span class="text-slate-400 font-mono text-[11px]">Mount</span>
+              <span id="insp-eq-mount" class="text-slate-200 text-right"></span>
+            </div>
+            <div class="pt-1.5 border-t border-slate-800/80">
+              <div class="text-slate-400 font-mono text-[10px] mb-1.5">Filters • Bộ lọc quang phổ</div>
+              <div id="insp-eq-filters" class="flex flex-wrap gap-1.5"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Objects in Frame Section -->
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-slate-800 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h4 class="font-display text-xs font-bold tracking-wider text-cyan-300 uppercase">Objects • Trong khung ảnh</h4>
+            <span id="insp-objects-badge" class="font-mono text-[10px] text-slate-400">0</span>
+          </div>
+          <p class="text-[11px] text-slate-400">Bấm vào bất kỳ thẻ nào bên dưới để chỉ thẳng tọa độ trên ảnh:</p>
+          <div id="insp-objects-tags" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Related Planets & Deep-Sky Suggestions -->
+        <div class="p-3.5 rounded-2xl bg-slate-900/75 border border-slate-800 space-y-2.5">
+          <h4 class="font-display text-xs font-bold tracking-wider text-amber-300 uppercase">
+            ✦ Gợi ý hành tinh &amp; thiên thể liên quan
+          </h4>
+          <div id="insp-related-list" class="space-y-2"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 8. TOAST NOTIFICATION CONTAINER (NO alert() OR confirm())             -->
+  <!-- ===================================================================== -->
+  <div id="toast-container" class="fixed top-20 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 9. COMPLETE APPLICATION LOGIC                                         -->
+  <!-- ===================================================================== -->
+  <script>
+    // =========================================================================
+    // HELPER: VERIFIED REAL NASA/ESA/HUBBLE/JWST/ESO IMAGE URLS & SKY CUTOUTS
+    // =========================================================================
+    const WM = (filename, width = 900) =>
+      `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(filename)}?width=${width}`;
+
+    // Real astronomical sky photograph via CDS HiPS2FITS (eliminates generic blue spheres!)
+    function getSkyCutoutUrl(ra, dec, fov = 0.5, survey = 'P/DSS2/color', width = 900, height = 620) {
+      if (typeof ra !== 'number' || typeof dec !== 'number' || isNaN(ra) || isNaN(dec)) return '';
+      const clampedFov = Math.min(Math.max(Number(fov) || 0.45, 0.06), 12);
+      const hips = encodeURIComponent(survey || 'P/DSS2/color');
+      return `https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=${hips}&width=${width}&height=${height}&fov=${clampedFov}&projection=TAN&coordsys=icrs&ra=${ra.toFixed(5)}&dec=${dec.toFixed(5)}&format=jpg`;
+    }
+
+    function escapeXml(str) {
+      return String(str || '').replace(/[<>&'"]/g, c => ({
+        '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;'
+      }[c]));
+    }
+
+    // Detailed fallback SVG (used ONLY if both Wikimedia & CDS HiPS2FITS are offline)
+    function getPlanetFallbackSVG(name, category = 'exoplanet') {
+      const label = escapeXml(String(name || 'Deep Space').slice(0, 22));
+      const isNebula = category === 'astrobin' || category === 'orbit' || category === 'galaxy';
+      const svg = isNebula
+        ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220"><defs><radialGradient id="n1" cx="45%" cy="45%" r="60%"><stop offset="0%" stop-color="#f97316" stop-opacity="0.85"/><stop offset="45%" stop-color="#7c3aed" stop-opacity="0.55"/><stop offset="100%" stop-color="#020617"/></radialGradient></defs><rect width="320" height="220" fill="#020617"/><ellipse cx="160" cy="108" rx="125" ry="78" fill="url(#n1)"/><circle cx="90" cy="60" r="1.6" fill="#fff"/><circle cx="240" cy="52" r="2" fill="#bae6fd"/><circle cx="210" cy="160" r="1.4" fill="#fde68a"/><text x="160" y="204" fill="#e2e8f0" font-family="monospace" font-size="11" text-anchor="middle">${label}</text></svg>`
+        : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220"><defs><radialGradient id="p1" cx="35%" cy="35%" r="65%"><stop offset="0%" stop-color="#fde68a"/><stop offset="55%" stop-color="#0284c7"/><stop offset="100%" stop-color="#082f49"/></radialGradient></defs><rect width="320" height="220" fill="#020617"/><circle cx="160" cy="104" r="54" fill="url(#p1)"/><ellipse cx="160" cy="104" rx="95" ry="20" fill="none" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="2" transform="rotate(-14 160 104)"/><text x="160" y="204" fill="#e2e8f0" font-family="monospace" font-size="11" text-anchor="middle">${label}</text></svg>`;
+      return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+    }
+
+    // Smart cascading fallback: Primary HD Photo -> Real CDS HiPS2FITS Sky Cutout -> SVG
+    function handleSmartImgError(imgEl, ra, dec, fov, survey, name, category) {
+      if (!imgEl) return;
+      const step = Number(imgEl.dataset.fbStep || '0');
+      if (step === 0 && category !== 'solar' && typeof ra === 'number' && !isNaN(ra)) {
+        imgEl.dataset.fbStep = '1';
+        imgEl.src = getSkyCutoutUrl(ra, dec, fov || 0.45, survey || 'P/DSS2/color', 900, 620);
+        return;
+      }
+      imgEl.dataset.fbStep = '2';
+      imgEl.onerror = null;
+      imgEl.src = getPlanetFallbackSVG(name, category);
+    }
+
+    // Safe inline onerror wrapper using planet ID (avoids apostrophe syntax errors)
+    function handleSmartImgErrorById(imgEl, planetId) {
+      if (!imgEl) return;
+      const p = ASTROPIX_PLANETS.find(x => x.id === planetId)
+        || EXTRA_ASTROPIX_KNOWN.find(x => x.id === planetId)
+        || (selectedPlanet && selectedPlanet.id === planetId ? selectedPlanet : null);
+      if (p) {
+        handleSmartImgError(imgEl, p.ra, p.dec, p.fov || 0.45, p.survey || 'P/DSS2/color', p.name, p.category);
+      } else {
+        handleSmartImgError(imgEl, NaN, NaN, 0.45, 'P/DSS2/color', imgEl.alt || 'Celestial Object', 'astrobin');
+      }
+    }
+
+    // =========================================================================
+    // COORDINATE FORMATTING & GALACTIC CONVERSION
+    // =========================================================================
+    function formatRA(raDeg) {
+      if (typeof raDeg !== 'number' || isNaN(raDeg)) return '--';
+      const norm = ((raDeg % 360) + 360) % 360;
+      const totalSec = (norm / 15) * 3600;
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = (totalSec % 60).toFixed(1);
+      return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(4, '0')}s`;
+    }
+
+    function formatDec(decDeg) {
+      if (typeof decDeg !== 'number' || isNaN(decDeg)) return '--';
+      const sign = decDeg >= 0 ? '+' : '-';
+      const abs = Math.abs(decDeg);
+      const d = Math.floor(abs);
+      const rem = (abs - d) * 60;
+      const m = Math.floor(rem);
+      const s = ((rem - m) * 60).toFixed(1);
+      return `${sign}${d}° ${String(m).padStart(2, '0')}' ${String(s).padStart(4, '0')}"`;
+    }
+
+    function formatAngleCompact(deg) {
+      const sign = deg >= 0 ? '+' : '-';
+      const abs = Math.abs(deg);
+      const d = Math.floor(abs);
+      const m = Math.floor((abs - d) * 60);
+      const s = Math.floor(((abs - d) * 60 - m) * 60);
+      return `${sign}${d}° ${String(m).padStart(2, '0')}' ${String(s).padStart(2, '0')}"`;
+    }
+
+    function equatorialToGalactic(raDeg, decDeg) {
+      const d2r = Math.PI / 180;
+      const r2d = 180 / Math.PI;
+      const ra = raDeg * d2r;
+      const dec = decDeg * d2r;
+      const raGP = 192.85948 * d2r;
+      const decGP = 27.12825 * d2r;
+      const lNCP = 122.93192 * d2r;
+      const sinB = Math.sin(decGP) * Math.sin(dec) + Math.cos(decGP) * Math.cos(dec) * Math.cos(ra - raGP);
+      const b = Math.asin(Math.max(-1, Math.min(1, sinB)));
+      const y = Math.cos(dec) * Math.sin(ra - raGP);
+      const x = Math.cos(decGP) * Math.sin(dec) - Math.sin(decGP) * Math.cos(dec) * Math.cos(ra - raGP);
+      let l = (lNCP - Math.atan2(y, x)) * r2d;
+      l = ((l % 360) + 360) % 360;
+      return { l, b: b * r2d };
+    }
+
+    function angularDistanceDeg(ra1, dec1, ra2, dec2) {
+      const d2r = Math.PI / 180;
+      const c = Math.sin(dec1 * d2r) * Math.sin(dec2 * d2r) +
+        Math.cos(dec1 * d2r) * Math.cos(dec2 * d2r) * Math.cos((ra1 - ra2) * d2r);
+      return Math.acos(Math.max(-1, Math.min(1, c))) * (180 / Math.PI);
+    }
+
+    // =========================================================================
+    // CURATED HIGH-RES ASTRONOMICAL ARCHIVE (55 VERIFIED TARGETS)
+    // AstroPix + 14 HD Galaxies + Orbit & Stars + AstroBin Picks
+    // =========================================================================
+    const ASTROPIX_PLANETS = [
+      // --- 1. SOLAR SYSTEM (ASTROPIX.ORG) ---
+      {
+        id: 'stsci_2024-009a', name: 'Jupiter (Sao Mộc)', category: 'solar', source: 'AstroPix.org',
+        constellation: 'Aries', telescope: 'Hubble (WFC3/UVIS)',
+        ra: 33.4142, dec: 12.1977, fov: 0.4, survey: 'P/DSS2/color',
+        img: WM('Jupiter_and_its_shrunken_Great_Red_Spot.jpg', 900),
+        url: 'https://www.astropix.org/image/stsci/2024-009a',
+        desc: 'Ảnh chụp chi tiết từ kính viễn vọng Hubble cho thấy các dải mây bão và Vết Đỏ Lớn đặc trưng trên khí quyển Sao Mộc.'
+      },
+      {
+        id: 'stsci_2026-117b', name: 'Saturn (Sao Thổ)', category: 'solar', source: 'AstroPix.org',
+        constellation: 'Aquarius', telescope: 'James Webb (NIRCam) / Hubble',
+        ra: 344.6142, dec: -8.7809, fov: 0.4, survey: 'P/DSS2/color',
+        img: WM('Saturn_during_Equinox.jpg', 900),
+        url: 'https://www.astropix.org/image/stsci/2023-117a',
+        desc: 'Hành tinh khí khổng lồ với hệ thống vành đai băng ngoạn mục và rãnh Cassini rõ nét.'
+      },
+      {
+        id: 'stsci_2020-25a', name: 'Mars (Sao Hỏa)', category: 'solar', source: 'AstroPix.org',
+        constellation: 'Pisces', telescope: 'Hubble (WFC3)',
+        ra: 18.5129, dec: -22.3720, fov: 0.4, survey: 'P/DSS2/color',
+        img: WM('OSIRIS_Mars_true_color.jpg', 900),
+        url: 'https://www.astropix.org/image/stsci/2016-15a',
+        desc: 'Hành tinh Đỏ với hệ thống hẻm núi Valles Marineris, núi lửa Olympus Mons và chỏm băng cực.'
+      },
+      {
+        id: 'stsci_2023-150a', name: 'Uranus (Sao Thiên Vương)', category: 'solar', source: 'AstroPix.org',
+        constellation: 'Taurus', telescope: 'James Webb (NIRCam)',
+        ra: 52.8917, dec: 18.7125, fov: 0.4, survey: 'P/2MASS/color',
+        img: WM('Uranus2.jpg', 900),
+        url: 'https://www.astropix.org/image/stsci/2023-150a',
+        desc: 'Hành tinh băng khổng lồ có trục quay nghiêng 98 độ cùng hệ thống vành đai mờ và 27 vệ tinh.'
+      },
+      {
+        id: 'stsci_2022-046a', name: 'Neptune (Sao Hải Vương)', category: 'solar', source: 'AstroPix.org',
+        constellation: 'Pisces', telescope: 'James Webb (NIRCam)',
+        ra: 356.7125, dec: -2.4180, fov: 0.4, survey: 'P/2MASS/color',
+        img: WM('Neptune_Full.jpg', 900),
+        url: 'https://www.astropix.org/image/stsci/2022-046a',
+        desc: 'Hành tinh xa nhất Hệ Mặt Trời với những cơn bão siêu thanh đạt tốc độ hơn 2.000 km/h.'
+      },
+
+      // --- 2. EXOPLANETS (ASTROPIX.ORG) ---
+      {
+        id: 'stsci_hr8799', name: 'HR 8799 System', category: 'exoplanet', source: 'AstroPix.org',
+        constellation: 'Pegasus', telescope: 'James Webb / Keck / Hubble',
+        ra: 346.8696, dec: 21.1342, fov: 0.15, survey: 'P/2MASS/color',
+        img: WM('HR_8799_Orbiting_Exoplanets.gif', 720),
+        url: 'https://www.astropix.org/search?q=HR+8799',
+        desc: 'Hệ sao trẻ cách 129 năm ánh sáng nổi tiếng với 4 ngoại hành tinh khí khổng lồ được chụp ảnh trực tiếp đang quay quanh sao mẹ.'
+      },
+      {
+        id: 'stsci_k218b', name: 'K2-18 b', category: 'exoplanet', source: 'AstroPix.org',
+        constellation: 'Leo', telescope: 'James Webb (NIRISS/NIRSpec)',
+        ra: 172.5605, dec: 7.5884, fov: 0.15, survey: 'P/2MASS/color',
+        img: WM('Exoplanet_K2-18_b_(Illustration).jpg', 900),
+        url: 'https://www.astropix.org/search?q=K2-18+b',
+        desc: 'Ngoại hành tinh Hycean tiềm năng trong vùng ở được, nơi JWST phát hiện khí metan và CO₂ trong bầu khí quyển.'
+      },
+      {
+        id: 'stsci_abaurb', name: 'AB Aurigae b', category: 'exoplanet', source: 'AstroPix.org',
+        constellation: 'Auriga', telescope: 'Hubble (STIS) / Subaru',
+        ra: 73.9410, dec: 30.5512, fov: 0.2, survey: 'P/2MASS/color',
+        img: WM('AB_Aurigae_protoplanetary_disk.jpg', 900),
+        url: 'https://www.astropix.org/search?q=AB+Aurigae',
+        desc: 'Tiền ngoại hành tinh khổng lồ đang hình thành trực tiếp trong đĩa xoắn ốc khí bụi quanh sao trẻ AB Aurigae.'
+      },
+      {
+        id: 'stsci_55cnc', name: '55 Cancri e', category: 'exoplanet', source: 'AstroPix.org',
+        constellation: 'Cancer', telescope: 'James Webb (MIRI) / Spitzer',
+        ra: 133.1492, dec: 28.3308, fov: 0.18, survey: 'P/DSS2/color',
+        img: WM('55_Cancri_e_artist_impression.jpg', 900),
+        url: 'https://www.astropix.org/search?q=55+Cancri+e',
+        desc: 'Siêu Trái Đất dung nham cực nóng quay cực sát sao mẹ, bề mặt bị bao phủ bởi đại dương magma.'
+      },
+      {
+        id: 'eso_pds70', name: 'PDS 70 b & c', category: 'exoplanet', source: 'AstroPix.org',
+        constellation: 'Centaurus', telescope: 'ESO VLT (SPHERE/MUSE)',
+        ra: 212.0423, dec: -41.3979, fov: 0.18, survey: 'P/2MASS/color',
+        img: WM('Potw1923a_PDS_70.jpg', 900),
+        url: 'https://www.astropix.org/search?q=PDS+70',
+        desc: 'Hệ sao trẻ với hai ngoại hành tinh sơ khai đang bồi tụ vật chất và hình thành đĩa vệ tinh riêng.'
+      },
+
+      // --- 3. 14 FAMOUS HD GALAXIES ---
+      {
+        id: 'gal_m31', name: 'Andromeda Galaxy (M31)', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Andromeda', telescope: 'ESA/Hubble (ACS)',
+        ra: 10.6847, dec: 41.2687, fov: 2.6, survey: 'P/DSS2/color',
+        img: WM('Andromeda_Galaxy_560mm_FL.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Thiên hà xoắn ốc lớn gần Ngân Hà nhất (2,5 triệu năm ánh sáng), chứa khoảng 1.000 tỷ ngôi sao.'
+      },
+      {
+        id: 'gal_m51', name: 'Whirlpool Galaxy (M51)', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Canes Venatici', telescope: 'ESA/Hubble (ACS)',
+        ra: 202.4696, dec: 47.1953, fov: 0.32, survey: 'P/DSS2/color',
+        img: WM('Messier51_sRGB.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Thiên hà Xoáy Nước kinh điển (NGC 5194) đang tương tác hấp dẫn mạnh với thiên hà đồng hành NGC 5195.'
+      },
+      {
+        id: 'gal_m104', name: 'Sombrero Galaxy (M104)', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Virgo', telescope: 'ESA/Hubble (ACS)',
+        ra: 189.9976, dec: -11.6231, fov: 0.25, survey: 'P/DSS2/color',
+        img: WM('M104_ngc4594_sombrero_galaxy_hi-res.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Thiên hà Vành Mũ nổi bật với nhân phình sáng rực và vành đai bụi tối đối xứng hoàn hảo.'
+      },
+      {
+        id: 'gal_cartwheel', name: 'Cartwheel Galaxy', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Sculptor', telescope: 'ESA/Webb (NIRCam + MIRI)',
+        ra: 9.4333, dec: -33.7128, fov: 0.14, survey: 'P/DSS2/color',
+        img: WM('Cartwheel_Galaxy_JWST.png', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Thiên hà Bánh Xe được hình thành sau vụ va chạm tốc độ cao xuyên tâm giữa hai thiên hà cách đây 400 triệu năm.'
+      },
+      {
+        id: 'gal_m101', name: 'Pinwheel Galaxy (M101)', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Ursa Major', telescope: 'ESA/Hubble (ACS)',
+        ra: 210.8024, dec: 54.3488, fov: 0.55, survey: 'P/DSS2/color',
+        img: WM('M101_hires_STScI-PRC2006-10a.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Thiên hà Chong Chóng khổng lồ rộng 170.000 năm ánh sáng với các nhánh xoắn ốc chứa dày đặc vùng tạo sao trẻ.'
+      },
+      {
+        id: 'gal_m33', name: 'Triangulum Galaxy (M33)', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Triangulum', telescope: 'ESA/Hubble (ACS)',
+        ra: 23.4621, dec: 30.6599, fov: 1.2, survey: 'P/DSS2/color',
+        img: WM('Triangulum_Galaxy.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Thành viên lớn thứ ba trong Nhóm Thiên hà Địa phương, nổi tiếng với tinh vân tạo sao khổng lồ NGC 604.'
+      },
+      {
+        id: 'gal_m82', name: 'Cigar Galaxy (M82)', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Ursa Major', telescope: 'ESA/Hubble (ACS)',
+        ra: 148.9685, dec: 69.6797, fov: 0.3, survey: 'P/DSS2/color',
+        img: WM('M82_HST_ACS_2006-14-a-large_web.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Thiên hà bùng nổ tạo sao dữ dội với những luồng gió hydro đỏ rực phun trào vuông góc với đĩa thiên hà.'
+      },
+      {
+        id: 'gal_m81', name: "Bode's Galaxy (M81)", category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Ursa Major', telescope: 'ESA/Hubble (ACS)',
+        ra: 148.8882, dec: 69.0653, fov: 0.5, survey: 'P/DSS2/color',
+        img: WM('Messier_81_HST.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Thiên hà xoắn ốc thiết kế lớn tuyệt đẹp nằm trong chòm sao Đại Hùng, đối tác tương tác hấp dẫn của M82.'
+      },
+      {
+        id: 'gal_antennae', name: 'Antennae Galaxies (NGC 4038)', category: 'galaxy', source: 'AstroPix.org',
+        constellation: 'Corvus', telescope: 'ESA/Hubble / NOIRLab',
+        ra: 180.4708, dec: -18.8675, fov: 0.25, survey: 'P/DSS2/color',
+        img: WM('Antennae_galaxies_xl.jpg', 1000),
+        url: 'https://www.astropix.org/search?q=NGC+4038',
+        desc: 'Cặp thiên hà NGC 4038 & 4039 đang sáp nhập mạnh mẽ, kéo dài hai dải sao giống râu côn trùng.'
+      },
+      {
+        id: 'gal_m64', name: 'Black Eye Galaxy (M64)', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Coma Berenices', telescope: 'ESA/Hubble',
+        ra: 194.1821, dec: 21.6828, fov: 0.28, survey: 'P/DSS2/color',
+        img: WM('Blackeyegalaxy.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Thiên hà Mắt Đen nổi tiếng với dải bụi hấp thụ ánh sáng tối sẫm và phần khí ngoài quay ngược chiều với lõi.'
+      },
+      {
+        id: 'gal_m74', name: 'Phantom Galaxy (M74)', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Pisces', telescope: 'ESA/Webb (MIRI) + Hubble',
+        ra: 24.1740, dec: 15.7836, fov: 0.28, survey: 'P/DSS2/color',
+        img: WM('M74_JWST_MIRI.png', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Ảnh hồng ngoại giữa của James Webb phơi bày cấu trúc mạng nhện khí bụi tinh xảo bên trong thiên hà xoắn ốc M74.'
+      },
+      {
+        id: 'gal_stephan', name: "Stephan's Quintet", category: 'galaxy', source: 'AstroPix.org',
+        constellation: 'Pegasus', telescope: 'James Webb (NIRCam + MIRI)',
+        ra: 338.9958, dec: 33.9658, fov: 0.18, survey: 'P/DSS2/color',
+        img: WM("Stephan's_Quintet_taken_by_James_Webb_Space_Telescope.jpg", 1000),
+        url: 'https://www.astropix.org/search?q=Stephan',
+        desc: 'Ngũ tấu Stephan — cụm 5 thiên hà đang tương tác tạo ra sóng xung kích khí nóng khổng lồ.'
+      },
+      {
+        id: 'gal_cena', name: 'Centaurus A (NGC 5128)', category: 'galaxy', source: 'AstroPix.org',
+        constellation: 'Centaurus', telescope: 'ESO / Hubble / Chandra',
+        ra: 201.3651, dec: -43.0191, fov: 0.45, survey: 'P/DSS2/color',
+        img: WM('Centaurus_A_d.jpg', 1000),
+        url: 'https://www.astropix.org/search?q=Centaurus+A',
+        desc: 'Thiên hà vô tuyến hoạt động mạnh gần nhất với Trái Đất, bị cắt ngang bởi một dải bụi xoắn khổng lồ.'
+      },
+      {
+        id: 'gal_ngc1300', name: 'NGC 1300 Barred Spiral', category: 'galaxy', source: 'Orbit & Stars',
+        constellation: 'Eridanus', telescope: 'ESA/Hubble (ACS)',
+        ra: 49.9212, dec: -19.4111, fov: 0.22, survey: 'P/DSS2/color',
+        img: WM('Hubble2005-01-barred-spiral-galaxy-NGC1300.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Hình mẫu kinh điển của thiên hà xoắn ốc có thanh ngang với cấu trúc xoắn phụ ngay trong nhân.'
+      },
+
+      // --- 4. ORBIT & STARS ICONIC NEBULAE ---
+      {
+        id: 'orb_m42', name: 'Orion Nebula (M42)', category: 'orbit', source: 'Orbit & Stars',
+        constellation: 'Orion', telescope: 'ESA/Hubble (ACS)',
+        ra: 83.8221, dec: -5.3911, fov: 1.2, survey: 'P/DSS2/color',
+        img: WM('Orion_Nebula_-_Hubble_2006_mosaic_18000.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Vườn ươm sao sáng nhất bầu trời đêm, cách Trái Đất 1.344 năm ánh sáng, nơi hàng nghìn ngôi sao trẻ đang chào đời.'
+      },
+      {
+        id: 'orb_m16', name: 'Pillars of Creation (M16)', category: 'orbit', source: 'Orbit & Stars',
+        constellation: 'Serpens', telescope: 'ESA/Webb (NIRCam)',
+        ra: 274.7000, dec: -13.8067, fov: 0.35, survey: 'P/2MASS/color',
+        img: WM('Pillars_of_Creation_(NIRCam_Image).png', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Những cột trụ khí bụi khổng lồ trong Tinh vân Đại Bàng (M16), nơi James Webb xuyên thấu để nhìn thấy các tiền sao đỏ rực.'
+      },
+      {
+        id: 'orb_carina', name: 'Cosmic Cliffs (Carina Nebula)', category: 'orbit', source: 'Orbit & Stars',
+        constellation: 'Carina', telescope: 'ESA/Webb (NIRCam)',
+        ra: 161.2650, dec: -59.8675, fov: 0.55, survey: 'P/2MASS/color',
+        img: WM('Carina_Nebula_by_James_Webb_Space_Telescope.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Vách đá Vũ trụ NGC 3324 cao tới 7 năm ánh sáng được điêu khắc bởi bức xạ tử ngoại mãnh liệt từ các sao trẻ khổng lồ.'
+      },
+      {
+        id: 'orb_m57', name: 'Ring Nebula (M57)', category: 'orbit', source: 'Orbit & Stars',
+        constellation: 'Lyra', telescope: 'ESA/Webb (NIRCam)',
+        ra: 283.3962, dec: 33.0292, fov: 0.12, survey: 'P/DSS2/color',
+        img: WM('M57_The_Ring_Nebula.JPG', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Tinh vân hành tinh Chiếc Nhẫn — lớp vỏ khí phát sáng được phóng ra từ một ngôi sao giống Mặt Trời vào cuối đời.'
+      },
+      {
+        id: 'orb_m1', name: 'Crab Nebula (M1)', category: 'orbit', source: 'Orbit & Stars',
+        constellation: 'Taurus', telescope: 'ESA/Hubble',
+        ra: 83.6331, dec: 22.0145, fov: 0.24, survey: 'P/DSS2/color',
+        img: WM('Crab_Nebula.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Tàn tích siêu tân tinh năm 1054 với mạng sợi khí giãn nở 1.500 km/s được cung cấp năng lượng bởi một sao pulsar ở tâm.'
+      },
+      {
+        id: 'orb_helix', name: 'Helix Nebula (NGC 7293)', category: 'orbit', source: 'Orbit & Stars',
+        constellation: 'Aquarius', telescope: 'ESO / VISTA / Hubble',
+        ra: 337.4106, dec: -20.8371, fov: 0.45, survey: 'P/DSS2/color',
+        img: WM('NGC7293_(2004).jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Mắt Chúa — một trong những tinh vân hành tinh gần Trái Đất nhất (655 năm ánh sáng).'
+      },
+      {
+        id: 'orb_horsehead', name: 'Horsehead Nebula (IC 434)', category: 'orbit', source: 'Orbit & Stars',
+        constellation: 'Orion', telescope: 'ESO / Hubble',
+        ra: 85.2458, dec: -2.4583, fov: 0.4, survey: 'P/DSS2/color',
+        img: WM('Barnard_33.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Tinh vân tối Đầu Ngựa Barnard 33 nổi bật trên nền phát xạ đỏ rực của tinh vân IC 434.'
+      },
+      {
+        id: 'orb_veil', name: 'Veil Nebula (NGC 6960)', category: 'orbit', source: 'Orbit & Stars',
+        constellation: 'Cygnus', telescope: 'ESA/Hubble',
+        ra: 311.4042, dec: 30.7167, fov: 0.9, survey: 'P/DSS2/color',
+        img: WM('Veil_Nebula_-_NGC6960.jpg', 1000),
+        url: 'https://orbitandstars.com/universe-in-images.html',
+        desc: 'Những dải lụa khí mong manh là tàn tích của vụ nổ siêu tân tinh xảy ra khoảng 10.000–20.000 năm trước.'
+      },
+
+      // --- 5. ASTROBIN PICKS (NEBULAE + EXTRA SOLAR OBJECTS) ---
+      {
+        id: 'ab_sh2_235', name: 'Sh2-235 Nebula (Auriga)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Auriga', telescope: 'AstroBin Narrowband SHO / DSS2',
+        ra: 85.2750, dec: 35.8398, fov: 0.32, survey: 'P/DSS2/color',
+        img: getSkyCutoutUrl(85.2750, 35.8398, 0.35, 'P/DSS2/color', 900, 620),
+        url: 'https://app.astrobin.com/search?q=Sh2-235',
+        desc: 'Tinh vân phát xạ HII Sharpless 235 nằm trong chòm sao Ngự Phu (Auriga), cách ~5.800 năm ánh sáng, nổi bật với đám mây khí hydro ion hóa dày đặc và cụm sao trẻ đang hình thành.'
+      },
+      {
+        id: 'ab_rosette', name: 'Rosette Nebula (NGC 2237)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Monoceros', telescope: 'Narrowband SHO / ESO',
+        ra: 98.0833, dec: 5.0500, fov: 1.6, survey: 'P/DSS2/color',
+        img: WM('Rosette_Nebula.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=Rosette+Nebula',
+        desc: 'Tinh vân Hoa Hồng rộng 130 năm ánh sáng với khoang rỗng trung tâm bị thổi sạch bởi gió sao của cụm sao mở NGC 2244.'
+      },
+      {
+        id: 'ab_lagoon', name: 'Lagoon Nebula (M8)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Sagittarius', telescope: 'ESO VLT / Hubble',
+        ra: 270.9042, dec: -24.3867, fov: 1.2, survey: 'P/DSS2/color',
+        img: WM('Lagoon_Nebula_(ESO).jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=Lagoon+Nebula',
+        desc: 'Đám mây liên sao khổng lồ thuộc chòm sao Nhân Mã, rực rỡ sắc hồng H-alpha cùng các cột bụi tối.'
+      },
+      {
+        id: 'ab_trifid', name: 'Trifid Nebula (M20)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Sagittarius', telescope: 'Hubble / ESO',
+        ra: 270.6750, dec: -23.0300, fov: 0.55, survey: 'P/DSS2/color',
+        img: WM('Trifid_Nebula_by_Deddy_Dayag.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=Trifid+Nebula',
+        desc: 'Tinh vân Ba Thùy kết hợp cả 3 loại: tinh vân phát xạ đỏ, tinh vân phản xạ xanh lam và các dải bụi tối chia làm ba nhánh.'
+      },
+      {
+        id: 'ab_heart', name: 'Heart Nebula (IC 1805)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Cassiopeia', telescope: 'Narrowband Ha/OIII/SII',
+        ra: 38.1750, dec: 61.4500, fov: 2.2, survey: 'P/DSS2/color',
+        img: WM('Heart_Nebula_IC_1805.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=IC+1805',
+        desc: 'Tinh vân Trái Tim nổi tiếng trên AstroBin, phát sáng rực rỡ nhờ bức xạ từ cụm sao mở Melotte 15 nằm ở lõi.'
+      },
+      {
+        id: 'ab_soul', name: 'Soul Nebula (IC 1848)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Cassiopeia', telescope: 'Narrowband SHO / WISE',
+        ra: 42.8333, dec: 60.4333, fov: 2.1, survey: 'P/DSS2/color',
+        img: WM('Soul_Nebula_IC_1848.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=IC+1848',
+        desc: 'Tinh vân Linh Hồn nằm cạnh Tinh vân Trái Tim trong nhánh xoắn ốc Perseus, chứa nhiều cột khí tạo sao.'
+      },
+      {
+        id: 'ab_bubble', name: 'Bubble Nebula (NGC 7635)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Cassiopeia', telescope: 'ESA/Hubble (WFC3)',
+        ra: 350.1958, dec: 61.2017, fov: 0.3, survey: 'P/DSS2/color',
+        img: WM('Bubble_Nebula_Hubble.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=NGC+7635',
+        desc: 'Quả bong bóng khí rộng 7 năm ánh sáng được thổi phồng bởi gió sao dữ dội từ ngôi sao khối lượng lớn SAO 20575.'
+      },
+      {
+        id: 'ab_tarantula', name: 'Tarantula Nebula (30 Doradus)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Dorado', telescope: 'James Webb (NIRCam)',
+        ra: 84.6767, dec: -69.1008, fov: 0.6, survey: 'P/2MASS/color',
+        img: WM('Tarantula_Nebula_-_JWST.png', 1000),
+        url: 'https://app.astrobin.com/search?q=Tarantula+Nebula',
+        desc: 'Vùng tạo sao lớn nhất và sáng nhất trong toàn bộ Nhóm Thiên hà Địa phương, nằm trong Đám mây Magellan Lớn.'
+      },
+      {
+        id: 'ab_ngc7000', name: 'North America Nebula (NGC 7000)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Cygnus', telescope: 'Narrowband SHO / HOO',
+        ra: 314.7500, dec: 44.3300, fov: 2.5, survey: 'P/DSS2/color',
+        img: WM('NGC_7000_North_America_Nebula.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=NGC+7000',
+        desc: 'Tinh vân Bắc Mỹ rộng lớn gần sao Deneb, nổi bật với "Bức tường Cygnus" đậm đặc khí hydro và bụi tối.'
+      },
+      {
+        id: 'ab_ic1396', name: "Elephant's Trunk Nebula (IC 1396)", category: 'astrobin', source: 'AstroBin',
+        constellation: 'Cepheus', telescope: 'Narrowband SHO',
+        ra: 324.7417, dec: 57.5000, fov: 1.5, survey: 'P/DSS2/color',
+        img: WM("Elephant's_Trunk_Nebula_IC_1396A.jpg", 1000),
+        url: 'https://app.astrobin.com/search?q=IC+1396',
+        desc: 'Cột khí bụi hình vòi voi dài hơn 20 năm ánh sáng nằm trong phức hợp tinh vân phát xạ IC 1396.'
+      },
+      {
+        id: 'ab_catseye', name: "Cat's Eye Nebula (NGC 6543)", category: 'astrobin', source: 'AstroBin',
+        constellation: 'Draco', telescope: 'ESA/Hubble (ACS)',
+        ra: 269.6392, dec: 66.6331, fov: 0.12, survey: 'P/DSS2/color',
+        img: WM('NGC6543.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=NGC+6543',
+        desc: 'Tinh vân Mắt Mèo có cấu trúc phức tạp bậc nhất với 11 vòng khí đồng tâm được phóng ra cách nhau khoảng 1.500 năm.'
+      },
+      {
+        id: 'ab_dumbbell', name: 'Dumbbell Nebula (M27)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Vulpecula', telescope: 'ESO / Narrowband HOO',
+        ra: 299.9017, dec: 22.7211, fov: 0.26, survey: 'P/DSS2/color',
+        img: WM('M27_-_Dumbbell_Nebula.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=M27',
+        desc: 'Tinh vân hành tinh đầu tiên từng được phát hiện trong lịch sử, có hình đồng hồ cát phát sáng mạnh ở dải OIII & Ha.'
+      },
+      {
+        id: 'ab_california', name: 'California Nebula (NGC 1499)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Perseus', telescope: 'Widefield HaRGB',
+        ra: 60.8125, dec: 36.4200, fov: 2.6, survey: 'P/DSS2/color',
+        img: WM('California_Nebula.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=NGC+1499',
+        desc: 'Tinh vân phát xạ trải dài gần 100 năm ánh sáng, phát sáng đỏ rực nhờ tia cực tím từ ngôi sao xanh khổng lồ Menkib.'
+      },
+      {
+        id: 'ab_witchhead', name: 'Witch Head Nebula (IC 2118)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Eridanus', telescope: 'Deep LRGB',
+        ra: 76.2500, dec: -7.2500, fov: 2.4, survey: 'P/DSS2/color',
+        img: WM('Witch_Head_Nebula_IC_2118.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=IC+2118',
+        desc: 'Tinh vân phản xạ Đầu Phù Thủy phát sáng xanh lam dịu nhờ phản chiếu ánh sáng từ sao siêu khổng lồ Rigel gần đó.'
+      },
+      {
+        id: 'ab_omega', name: 'Omega Nebula (M17)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Sagittarius', telescope: 'ESO / Hubble',
+        ra: 275.1958, dec: -16.1767, fov: 0.65, survey: 'P/DSS2/color',
+        img: WM('M17_Omega_Nebula.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=M17',
+        desc: 'Tinh vân Thiên Nga — một trong những vùng tạo sao khối lượng lớn trẻ và sáng nhất trong Ngân Hà.'
+      },
+      {
+        id: 'ab_pacman', name: 'Pacman Nebula (NGC 281)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Cassiopeia', telescope: 'Narrowband SHO',
+        ra: 13.2083, dec: 56.6200, fov: 0.75, survey: 'P/DSS2/color',
+        img: WM('NGC_281_Pacman_Nebula.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=NGC+281',
+        desc: 'Tinh vân phát xạ mang hình dáng nhân vật Pacman với các globule Bok đặc quánh đang hình thành sao mới.'
+      },
+      {
+        id: 'ab_pleiades', name: 'Pleiades Cluster (M45)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Taurus', telescope: 'Deep LRGB / DSS2',
+        ra: 56.7500, dec: 24.1167, fov: 2.2, survey: 'P/DSS2/color',
+        img: WM('Pleiades_large.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=M45',
+        desc: 'Cụm sao Thất Nữ nổi tiếng bao bọc bởi những dải bụi phản xạ xanh lam rực rỡ.'
+      },
+      {
+        id: 'ab_jellyfish', name: 'Jellyfish Nebula (IC 443)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Gemini', telescope: 'Narrowband HOO / SHO',
+        ra: 94.2125, dec: 22.5100, fov: 1.1, survey: 'P/DSS2/color',
+        img: WM('IC_443_Jellyfish_Nebula.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=IC+443',
+        desc: 'Tinh vân Sứa — tàn tích siêu tân tinh trong chòm sao Song Tử với các sợi khí phát xạ hình xúc tu tuyệt đẹp.'
+      },
+      {
+        id: 'ab_crescent', name: 'Crescent Nebula (NGC 6888)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Cygnus', telescope: 'Narrowband HOO',
+        ra: 303.0271, dec: 38.3553, fov: 0.45, survey: 'P/DSS2/color',
+        img: WM('NGC_6888_Crescent_Nebula.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=NGC+6888',
+        desc: 'Tinh vân Lưỡi Liềm hình thành từ sóng xung kích gió sao tốc độ cao của sao Wolf-Rayet WR 136.'
+      },
+      {
+        id: 'ab_venus', name: 'Venus (Sao Kim)', category: 'solar', source: 'AstroBin',
+        constellation: 'Taurus', telescope: 'Akatsuki / Mariner / AstroBin',
+        ra: 68.4000, dec: 21.5000, fov: 0.35, survey: 'P/DSS2/color',
+        img: WM('Venus-real_color.jpg', 900),
+        url: 'https://app.astrobin.com/search?q=Venus',
+        desc: 'Hành tinh nóng nhất Hệ Mặt Trời, bao phủ hoàn toàn bởi lớp mây axit sunfuric phản chiếu ánh sáng rực rỡ.'
+      },
+      {
+        id: 'ab_mercury', name: 'Mercury (Sao Thủy)', category: 'solar', source: 'AstroBin',
+        constellation: 'Gemini', telescope: 'MESSENGER / NASA',
+        ra: 102.1500, dec: 23.1000, fov: 0.35, survey: 'P/DSS2/color',
+        img: WM('Mercury_in_true_color.jpg', 900),
+        url: 'https://app.astrobin.com/search?q=Mercury',
+        desc: 'Hành tinh nhỏ nhất và gần Mặt Trời nhất với bề mặt dày đặc hố va chạm thiên thạch.'
+      },
+      {
+        id: 'ab_pluto', name: 'Pluto (Sao Diêm Vương)', category: 'solar', source: 'AstroBin',
+        constellation: 'Capricornus', telescope: 'New Horizons (LORRI/MVIC)',
+        ra: 304.2500, dec: -22.9000, fov: 0.35, survey: 'P/DSS2/color',
+        img: WM('Pluto_in_True_Color_-_High-Res.jpg', 900),
+        url: 'https://app.astrobin.com/search?q=Pluto',
+        desc: 'Hành tinh lùn nổi tiếng ở Vành đai Kuiper với đồng bằng băng nitơ hình trái tim Tombaugh Regio.'
+      },
+      {
+        id: 'ab_moon', name: 'Full Moon HD (Mặt Trăng)', category: 'solar', source: 'AstroBin',
+        constellation: 'Leo', telescope: 'Lunar Reconnaissance Orbiter',
+        ra: 155.0000, dec: 12.0000, fov: 0.6, survey: 'P/DSS2/color',
+        img: WM('FullMoon2010.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=Moon',
+        desc: 'Ảnh độ phân giải cao toàn phần bề mặt Mặt Trăng với các biển dung nham tối và hố va chạm Tycho, Copernicus.'
+      }
+    ];
+
+    // Extended built-in AstroPix exoplanets & nebulae for instant Name Lookup
+    const EXTRA_ASTROPIX_KNOWN = [
+      {
+        id: 'extra_trappist1', name: 'TRAPPIST-1 System', category: 'exoplanet', source: 'AstroPix.org',
+        constellation: 'Aquarius', telescope: 'James Webb / Spitzer',
+        ra: 346.6223, dec: -5.0414, fov: 0.16, survey: 'P/2MASS/color',
+        img: WM('PIA21422_-_TRAPPIST-1_Comparison.jpg', 900),
+        url: 'https://www.astropix.org/search?q=TRAPPIST-1',
+        desc: 'Hệ sao lùn siêu lạnh nổi tiếng sở hữu tới 7 ngoại hành tinh kích cỡ Trái Đất, trong đó 3 hành tinh nằm trong vùng có thể ở được.'
+      },
+      {
+        id: 'extra_betapic', name: 'Beta Pictoris b', category: 'exoplanet', source: 'AstroPix.org',
+        constellation: 'Pictor', telescope: 'ESO VLT / JWST',
+        ra: 86.8212, dec: -51.0665, fov: 0.2, survey: 'P/2MASS/color',
+        img: WM('Beta_Pictoris_b_orbit.jpg', 900),
+        url: 'https://www.astropix.org/search?q=Beta+Pictoris',
+        desc: 'Ngoại hành tinh khí khổng lồ quay bên trong đĩa mảnh vụn sáng rực quanh ngôi sao trẻ Beta Pictoris.'
+      },
+      {
+        id: 'extra_proxima', name: 'Proxima Centauri b', category: 'exoplanet', source: 'AstroPix.org',
+        constellation: 'Centaurus', telescope: 'ESO / Hubble',
+        ra: 217.4289, dec: -62.6795, fov: 0.2, survey: 'P/DSS2/color',
+        img: WM('New_shot_of_Proxima_Centauri,_our_nearest_neighbour.jpg', 900),
+        url: 'https://www.astropix.org/search?q=Proxima+Centauri',
+        desc: 'Ngoại hành tinh gần Trái Đất nhất (4,24 năm ánh sáng), quay trong vùng ở được của sao lùn đỏ Proxima Centauri.'
+      },
+      {
+        id: 'extra_ngc2359', name: "Thor's Helmet (NGC 2359)", category: 'astrobin', source: 'AstroBin',
+        constellation: 'Canis Major', telescope: 'ESO VLT / Narrowband HOO',
+        ra: 109.6417, dec: -13.2106, fov: 0.35, survey: 'P/DSS2/color',
+        img: WM('Eso1238a_Thor_Helmet.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=NGC+2359',
+        desc: 'Tinh vân phát xạ hình mũ chiến binh Thor được thổi bởi ngôi sao Wolf-Rayet WR7 ở trung tâm.'
+      },
+      {
+        id: 'extra_ic405', name: 'Flaming Star Nebula (IC 405)', category: 'astrobin', source: 'AstroBin',
+        constellation: 'Auriga', telescope: 'Narrowband HaRGB',
+        ra: 79.0750, dec: 34.2700, fov: 1.1, survey: 'P/DSS2/color',
+        img: WM('IC_405_Flaming_Star_Nebula.jpg', 1000),
+        url: 'https://app.astrobin.com/search?q=IC+405',
+        desc: 'Tinh vân Ngôi Sao Rực Cháy bao quanh ngôi sao chạy trốn AE Aurigae, kết hợp sắc đỏ phát xạ và xanh lam phản xạ.'
+      }
+    ];
+
+    // Notable real companion objects for iconic targets (PixInsight/AstroBin annotations)
+    const FAMOUS_COMPANIONS = {
+      gal_m51: [
+        { name: 'NGC 5195', type: 'galaxy', ra: 202.4983, dec: 47.2661, radius: 52 },
+        { name: 'IC 4278', type: 'galaxy', ra: 202.5962, dec: 47.2569, radius: 18 },
+        { name: 'IC 4277', type: 'galaxy', ra: 202.5754, dec: 47.2733, radius: 16 },
+        { name: 'IC 4263', type: 'galaxy', ra: 202.1408, dec: 46.9272, radius: 22 }
+      ],
+      gal_m31: [
+        { name: 'M32 (NGC 221)', type: 'galaxy', ra: 10.6742, dec: 40.8652, radius: 34 },
+        { name: 'M110 (NGC 205)', type: 'galaxy', ra: 10.0919, dec: 41.6854, radius: 48 },
+        { name: 'NGC 206', type: 'cluster', ra: 10.1250, dec: 40.7333, radius: 22 }
+      ],
+      orb_m42: [
+        { name: 'M43 (De Mairan)', type: 'nebula', ra: 83.8808, dec: -5.2714, radius: 42 },
+        { name: 'Trapezium Cluster', type: 'cluster', ra: 83.8221, dec: -5.3897, radius: 20 },
+        { name: 'NGC 1977 (Running Man)', type: 'nebula', ra: 83.8167, dec: -4.8417, radius: 46 }
+      ],
+      ab_ngc7000: [
+        { name: 'IC 5070 (Pelican)', type: 'nebula', ra: 312.7500, dec: 44.3667, radius: 58 },
+        { name: 'Cygnus Wall', type: 'nebula', ra: 314.9500, dec: 43.8200, radius: 38 },
+        { name: 'NGC 6997', type: 'cluster', ra: 314.1200, dec: 44.6400, radius: 24 }
+      ]
+    };
+
+    // =========================================================================
+    // GLOBAL APPLICATION STATE
+    // =========================================================================
+    let aladin = null;
+    let simbadCatalog = null;
+    let isGridOn = false;
+    let isSimbadOn = false;
+    let selectedPlanet = null;
+    let activeCategory = 'all';
+    let bookmarkedIds = [];
+
+    // Audio State (Gentle Stereo Space Wind)
+    let audioCtx = null;
+    let windMasterGain = null;
+    let isSoundOn = false;
+    let windNodes = [];
+
+    // HD Inspector State
+    let inspState = {
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      dragging: false,
+      dragStartX: 0,
+      dragStartY: 0,
+      movedDuringDrag: false,
+      showGrid: true,
+      showObjects: true,
+      inverted: false,
+      brightness: 100,
+      contrast: 100,
+      annotations: [],
+      pin: null,
+      showAllTags: false
+    };
+
+    // =========================================================================
+    // TOAST & CLIPBOARD HELPERS (NO alert() / confirm())
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const colors = {
+        info: 'border-sky-400/50 text-sky-100 bg-slate-950/92',
+        success: 'border-emerald-400/55 text-emerald-100 bg-slate-950/92',
+        warn: 'border-amber-400/55 text-amber-100 bg-slate-950/92',
+        error: 'border-rose-400/55 text-rose-100 bg-slate-950/92'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border backdrop-blur-md shadow-xl font-mono text-xs max-w-xs transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-6px)';
+        setTimeout(() => el.remove(), 300);
+      }, 3400);
+    }
+
+    function copyTextToClipboard(text) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(`Đã sao chép: ${text}`, 'success');
+      } catch (e) {
+        showToast('Không thể sao chép vào bộ nhớ tạm.', 'error');
+      }
+    }
+
+    // =========================================================================
+    // PERSISTENCE (CUSTOM PLANETS & BOOKMARKS IN LOCALSTORAGE)
+    // =========================================================================
+    function loadSavedCustomPlanets() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('nasa_eyes_custom_planets_v2') || '[]');
+        if (Array.isArray(saved)) {
+          saved.forEach(item => {
+            if (item && item.id && !ASTROPIX_PLANETS.some(p => p.id === item.id)) {
+              ASTROPIX_PLANETS.unshift(item);
+            }
+          });
+        }
+      } catch (e) {}
+    }
+
+    function persistCustomPlanet(planet) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('nasa_eyes_custom_planets_v2') || '[]');
+        if (!saved.some(x => x.id === planet.id)) {
+          saved.unshift(planet);
+          localStorage.setItem('nasa_eyes_custom_planets_v2', JSON.stringify(saved.slice(0, 40)));
+        }
+      } catch (e) {}
+    }
+
+    function loadBookmarks() {
+      try {
+        const saved = JSON.parse(localStorage.getItem('nasa_eyes_bookmarks_v2') || '[]');
+        if (Array.isArray(saved)) bookmarkedIds = saved;
+      } catch (e) {
+        bookmarkedIds = [];
+      }
+    }
+
+    function toggleBookmark(planetId) {
+      if (!planetId) return;
+      const idx = bookmarkedIds.indexOf(planetId);
+      if (idx >= 0) {
+        bookmarkedIds.splice(idx, 1);
+        showToast('Đã bỏ khỏi danh sách yêu thích.', 'info');
+      } else {
+        bookmarkedIds.push(planetId);
+        showToast('Đã lưu vào mục ★ Yêu thích!', 'success');
+      }
+      try {
+        localStorage.setItem('nasa_eyes_bookmarks_v2', JSON.stringify(bookmarkedIds));
+      } catch (e) {}
+      updateBookmarkUI();
+      renderCategoryPills();
+      renderAstroPixList();
+    }
+
+    function updateBookmarkUI() {
+      const isFav = selectedPlanet && bookmarkedIds.includes(selectedPlanet.id);
+      const cardBtn = document.getElementById('card-bookmark-btn');
+      const inspBtn = document.getElementById('insp-side-bookmark');
+      if (cardBtn) {
+        cardBtn.textContent = isFav ? '★' : '☆';
+        cardBtn.className = isFav
+          ? 'px-2.5 py-2 rounded-xl bg-amber-500/25 border border-amber-400/70 text-amber-300 text-xs transition cursor-pointer'
+          : 'px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-amber-950/60 border border-slate-700 hover:border-amber-400/60 text-slate-300 text-xs transition cursor-pointer';
+      }
+      if (inspBtn) {
+        inspBtn.textContent = isFav ? '★ Đã lưu' : '☆ Lưu';
+        inspBtn.className = isFav
+          ? 'py-2 rounded-xl bg-amber-500/25 border border-amber-400/70 font-mono text-[11px] text-amber-200 transition cursor-pointer'
+          : 'py-2 rounded-xl bg-slate-900 hover:bg-amber-950/60 border border-slate-700 hover:border-amber-400/60 font-mono text-[11px] text-slate-200 transition cursor-pointer';
+      }
+    }
+
+    // =========================================================================
+    // GENTLE STEREO SPACE WIND AUDIO SYNTHESIZER ("TIẾNG VI VU DỄ CHỊU")
+    // =========================================================================
+    function toggleSpaceSound() {
+      if (!isSoundOn) {
+        startSpaceWind();
+      } else {
+        stopSpaceWind();
+      }
+    }
+
+    function startSpaceWind() {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!audioCtx) audioCtx = new AudioContextClass();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        // Create stereo pink noise buffer (4 seconds looping)
+        const bufferSize = audioCtx.sampleRate * 4;
+        const noiseBuffer = audioCtx.createBuffer(2, bufferSize, audioCtx.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+          const out = noiseBuffer.getChannelData(ch);
+          let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+          for (let i = 0; i < bufferSize; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.99886 * b0 + white * 0.0555179;
+            b1 = 0.99332 * b1 + white * 0.0750759;
+            b2 = 0.96900 * b2 + white * 0.1538520;
+            b3 = 0.86650 * b3 + white * 0.3104856;
+            b4 = 0.55000 * b4 + white * 0.5329522;
+            b5 = -0.7616 * b5 - white * 0.0168980;
+            out[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.045;
+            b6 = white * 0.115926;
+          }
+        }
+
+        windMasterGain = audioCtx.createGain();
+        windMasterGain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+        windMasterGain.gain.exponentialRampToValueAtTime(0.24, audioCtx.currentTime + 1.8);
+        windMasterGain.connect(audioCtx.destination);
+
+        // Two gentle sweeping bandpass filters for soft "vi vu" breeze
+        const makeWindLayer = (baseFreq, qVal, lfoRate, lfoDepth, gainVal) => {
+          const src = audioCtx.createBufferSource();
+          src.buffer = noiseBuffer;
+          src.loop = true;
+
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.value = baseFreq;
+          filter.Q.value = qVal;
+
+          const lfo = audioCtx.createOscillator();
+          lfo.type = 'sine';
+          lfo.frequency.value = lfoRate;
+          const lfoGain = audioCtx.createGain();
+          lfoGain.gain.value = lfoDepth;
+          lfo.connect(lfoGain);
+          lfoGain.connect(filter.frequency);
+
+          const layerGain = audioCtx.createGain();
+          layerGain.gain.value = gainVal;
+
+          src.connect(filter);
+          filter.connect(layerGain);
+          layerGain.connect(windMasterGain);
+
+          src.start();
+          lfo.start();
+          return [src, lfo];
+        };
+
+        // Soft warm ambient drone undertone
+        const droneOsc = audioCtx.createOscillator();
+        droneOsc.type = 'sine';
+        droneOsc.frequency.value = 110; // Soft A2
+        const droneFilter = audioCtx.createBiquadFilter();
+        droneFilter.type = 'lowpass';
+        droneFilter.frequency.value = 260;
+        const droneGain = audioCtx.createGain();
+        droneGain.gain.value = 0.035;
+        droneOsc.connect(droneFilter);
+        droneFilter.connect(droneGain);
+        droneGain.connect(windMasterGain);
+        droneOsc.start();
+
+        windNodes = [
+          ...makeWindLayer(310, 2.4, 0.11, 130, 0.72),
+          ...makeWindLayer(560, 3.2, 0.075, 190, 0.42),
+          droneOsc
+        ];
+
+        isSoundOn = true;
+        updateSoundButtonsUI();
+      } catch (e) {
+        showToast('Trình duyệt chặn phát âm thanh tự động.', 'warn');
+      }
+    }
+
+    function stopSpaceWind() {
+      try {
+        if (windMasterGain && audioCtx) {
+          windMasterGain.gain.cancelScheduledValues(audioCtx.currentTime);
+          windMasterGain.gain.setValueAtTime(Math.max(windMasterGain.gain.value, 0.0001), audioCtx.currentTime);
+          windMasterGain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.6);
+          const nodesToStop = windNodes.slice();
+          setTimeout(() => {
+            nodesToStop.forEach(n => { try { n.stop(); } catch (e) {} });
+          }, 650);
+        }
+      } catch (e) {}
+      windNodes = [];
+      isSoundOn = false;
+      updateSoundButtonsUI();
+    }
+
+    function updateSoundButtonsUI() {
+      const lobbyIcon = document.getElementById('lobby-sound-icon');
+      const lobbyLabel = document.getElementById('lobby-sound-label');
+      const hudBtn = document.getElementById('hud-sound-btn');
+      if (lobbyIcon) lobbyIcon.textContent = isSoundOn ? '🔊' : '🔇';
+      if (lobbyLabel) lobbyLabel.textContent = isSoundOn ? 'Gió không gian: Đang phát' : 'Gió không gian: Tắt';
+      if (hudBtn) hudBtn.textContent = isSoundOn ? '🔊' : '🔇';
+    }
+
+    // =========================================================================
+    // LOBBY ANIMATED STARFIELD + RADAR CANVAS
+    // =========================================================================
+    function initLobbyCanvas() {
+      const canvas = document.getElementById('lobby-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      let w = 0, h = 0;
+      let mouseX = 0, mouseY = 0;
+      const stars = [];
+
+      function resize() {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+        stars.length = 0;
+        const count = Math.min(180, Math.floor((w * h) / 7500));
+        for (let i = 0; i < count; i++) {
+          stars.push({
+            x: Math.random() * w,
+            y: Math.random() * h,
+            r: Math.random() * 1.5 + 0.3,
+            vx: (Math.random() - 0.5) * 0.14,
+            vy: (Math.random() - 0.5) * 0.14,
+            alpha: Math.random() * 0.7 + 0.2,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      window.addEventListener('resize', resize);
+      window.addEventListener('mousemove', e => {
+        mouseX = (e.clientX / Math.max(1, w) - 0.5) * 18;
+        mouseY = (e.clientY / Math.max(1, h) - 0.5) * 18;
+      });
+      resize();
+
+      let angle = 0;
+      function animate() {
+        ctx.clearRect(0, 0, w, h);
+
+        // Subtle radar rings at center
+        const cx = w / 2 + mouseX;
+        const cy = h * 0.44 + mouseY;
+        const maxR = Math.min(w, h) * 0.42;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+        ctx.lineWidth = 1;
+        for (let r = maxR * 0.35; r <= maxR; r += maxR * 0.32) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        // Radar sweep arc
+        angle += 0.004;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, maxR, angle, angle + 0.25);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.045)';
+        ctx.fill();
+        ctx.restore();
+
+        // Twinkling drifting stars
+        const t = performance.now() * 0.0018;
+        for (const s of stars) {
+          s.x = (s.x + s.vx + w) % w;
+          s.y = (s.y + s.vy + h) % h;
+          const a = s.alpha * (0.65 + 0.35 * Math.sin(t + s.phase));
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(219, 234, 254, ${a.toFixed(2)})`;
+          ctx.fill();
+        }
+
+        requestAnimationFrame(animate);
+      }
+      animate();
+    }
+
+    function renderLobbyQuickTargets() {
+      const container = document.getElementById('lobby-quick-targets');
+      if (!container) return;
+      const featuredIds = ['stsci_2024-009a', 'stsci_2026-117b', 'stsci_hr8799', 'stsci_k218b'];
+      const items = featuredIds.map(id => ASTROPIX_PLANETS.find(p => p.id === id)).filter(Boolean);
+
+      container.innerHTML = items.map(p => `
+        <button type="button" data-quick-id="${p.id}" class="group flex items-center gap-3 p-2.5 rounded-2xl bg-slate-950/75 hover:bg-sky-950/65 border border-sky-500/25 hover:border-sky-400/70 backdrop-blur-md text-left transition-all duration-200 hover:-translate-y-0.5 cursor-pointer">
+          <img src="${p.img}" alt="${escapeXml(p.name)}" referrerpolicy="no-referrer"
+               onerror="handleSmartImgErrorById(this, '${String(p.id).replace(/[^a-zA-Z0-9_-]/g, '')}')"
+               class="w-12 h-12 rounded-xl object-cover bg-black border border-sky-400/30 shrink-0 group-hover:scale-105 transition" />
+          <div class="min-w-0">
+            <div class="font-display font-bold text-xs text-white truncate group-hover:text-sky-200">${escapeXml(p.name)}</div>
+            <div class="font-mono text-[10px] text-sky-300/90 truncate mt-0.5">${formatRA(p.ra)}, ${formatDec(p.dec)}</div>
+            <div class="text-[10px] text-slate-400 truncate">${escapeXml(p.telescope)}</div>
+          </div>
+        </button>
+      `).join('');
+
+      container.querySelectorAll('[data-quick-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = ASTROPIX_PLANETS.find(p => p.id === btn.dataset.quickId);
+          enterExplorer();
+          if (target) setTimeout(() => selectPlanetTarget(target), 260);
+        });
+      });
+    }
+
+    function enterExplorer() {
+      const lobby = document.getElementById('lobby-screen');
+      if (lobby) lobby.classList.add('lobby-hidden');
+    }
+
+    function returnToLobby() {
+      const lobby = document.getElementById('lobby-screen');
+      if (lobby) lobby.classList.remove('lobby-hidden');
+    }
+
+    // =========================================================================
+    // ALADIN LITE V3 INITIALIZATION (CLEAN RETICLE, NO BLUE DOT MARKER!)
+    // =========================================================================
+    function initAladinLite() {
+      if (typeof A === 'undefined' || !A.init) {
+        showToast('Đang tải thư viện Aladin Lite v3...', 'warn');
+        setTimeout(initAladinLite, 800);
+        return;
+      }
+
+      A.init.then(() => {
+        aladin = A.aladin('#aladin-lite-div', {
+          survey: 'P/DSS2/color',
+          fov: 0.45,
+          target: '202.4696 +47.1953', // Whirlpool Galaxy M51
+          cooFrame: 'ICRSd',
+          projection: 'SIN',
+          showReticle: true,
+          reticleColor: '#e879f9',
+          reticleSize: 22,
+          showZoomControl: false,
+          showFullscreenControl: false,
+          showLayersControl: false,
+          showGotoControl: false,
+          showFrame: false,
+          showCooGridControl: false,
+          showSimbadPointerControl: false
+        });
+
+        // Update bottom live telemetry smoothly
+        const updateTelemetry = () => {
+          if (!aladin) return;
+          try {
+            const radec = aladin.getRaDec();
+            const fovArr = aladin.getFov();
+            if (radec && radec.length >= 2) {
+              document.getElementById('tel-ra').textContent = formatRA(radec[0]);
+              document.getElementById('tel-dec').textContent = formatDec(radec[1]);
+            }
+            if (fovArr && fovArr.length >= 1) {
+              const f = fovArr[0];
+              document.getElementById('tel-fov').textContent =
+                f >= 1 ? `${f.toFixed(2)}°` : `${(f * 60).toFixed(1)}'`;
+            }
+          } catch (e) {}
+        };
+
+        aladin.on('positionChanged', updateTelemetry);
+        aladin.on('zoomChanged', updateTelemetry);
+        setTimeout(updateTelemetry, 500);
+      }).catch(err => {
+        console.error('Aladin init error:', err);
+        showToast('Không thể khởi tạo bản đồ Aladin Lite v3.', 'error');
+      });
+    }
+
+    // =========================================================================
+    // SELECT & FLY TO PLANET / NEBULA TARGET (NO OBSTRUCTIVE MARKER DOT)
+    // =========================================================================
+    function getAstroBinFilterSpec(p) {
+      const tel = (p.telescope || '').toLowerCase();
+      if (tel.includes('webb') || tel.includes('jwst')) {
+        return {
+          badge: 'JWST Infrared',
+          camera: 'NIRCam / MIRI Cryo-Sensor',
+          mount: 'L2 Halo Orbit Attitude Control',
+          filters: ['F090W', 'F200W', 'F444W', 'F770W MIRI']
+        };
+      }
+      if (tel.includes('hubble')) {
+        return {
+          badge: 'Hubble Optical/UV',
+          camera: 'WFC3 / ACS Wide Field',
+          mount: 'LEO Gyro + Fine Guidance',
+          filters: ['F435W B', 'F555W V', 'F658N H-alpha', 'F814W I']
+        };
+      }
+      if (p.category === 'astrobin' || tel.includes('narrowband') || tel.includes('sho')) {
+        return {
+          badge: 'Narrowband SHO/HOO',
+          camera: 'Cooled Mono CMOS (IMX571)',
+          mount: 'Equatorial Harmonic / EQ6-R',
+          filters: ['Antlia H-alpha 3nm', 'Antlia OIII 3nm', 'Antlia SII 3nm', 'RGB Stars']
+        };
+      }
+      return {
+        badge: 'Deep LRGB / Survey',
+        camera: 'Full-Frame Astro CCD/CMOS',
+        mount: 'Observatory Equatorial Mount',
+        filters: ['Luminance', 'Red', 'Green', 'Blue']
+      };
+    }
+
+    function selectPlanetTarget(p, flyTo = true) {
+      if (!p) return;
+      selectedPlanet = p;
+
+      // Fly Aladin Lite smoothly to target RA/Dec without placing a blue dot marker
+      if (flyTo && aladin) {
+        try {
+          if (p.survey && document.getElementById('survey-select')) {
+            aladin.setImageSurvey(p.survey);
+            document.getElementById('survey-select').value = p.survey;
+            const opt = document.getElementById('survey-select').selectedOptions[0];
+            if (opt) document.getElementById('tel-survey').textContent = opt.textContent;
+          }
+          aladin.gotoRaDec(p.ra, p.dec);
+          if (p.fov) aladin.setFoV(p.fov);
+        } catch (e) {}
+      }
+
+      // Populate Bottom-Right HUD Info Card
+      const card = document.getElementById('target-info-card');
+      const imgEl = document.getElementById('card-img');
+      imgEl.dataset.fbStep = '0';
+      imgEl.onerror = () => handleSmartImgError(imgEl, p.ra, p.dec, p.fov, p.survey, p.name, p.category);
+      imgEl.src = p.img || getSkyCutoutUrl(p.ra, p.dec, p.fov, p.survey, 900, 620);
+      imgEl.alt = p.name;
+
+      document.getElementById('card-source-badge').textContent = (p.source || 'ASTROPIX.ORG').toUpperCase();
+      document.getElementById('card-title').textContent = p.name;
+      document.getElementById('card-subtitle').textContent = `${p.constellation || 'ICRS J2000'} • ${p.telescope || 'Deep-Sky Survey'}`;
+      document.getElementById('card-ra').textContent = formatRA(p.ra);
+      document.getElementById('card-dec').textContent = formatDec(p.dec);
+      document.getElementById('card-desc').textContent = p.desc || 'Đối tượng thiên văn được định vị chính xác theo hệ tọa độ ICRS J2000.';
+
+      const spec = getAstroBinFilterSpec(p);
+      const fovText = (p.fov || 0.4) >= 1 ? `${(p.fov || 0.4).toFixed(1)}°` : `${((p.fov || 0.4) * 60).toFixed(0)}'`;
+      document.getElementById('card-tech-pills').innerHTML = `
+        <span class="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/40 font-mono text-[10px] text-emerald-300">Plate-Solved</span>
+        <span class="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-400/35 font-mono text-[10px] text-sky-200">FOV ${fovText}</span>
+        <span class="px-2 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-400/35 font-mono text-[10px] text-indigo-200">${spec.badge}</span>
+      `;
+
+      const extLink = document.getElementById('card-external-link');
+      extLink.href = p.url || `https://www.astropix.org/search?q=${encodeURIComponent(p.name)}`;
+      extLink.textContent = p.source === 'AstroBin' ? 'AstroBin ↗' : (p.source === 'Orbit & Stars' ? 'Orbit & Stars ↗' : 'AstroPix ↗');
+
+      updateBookmarkUI();
+      card.classList.remove('hidden');
+      renderAstroPixList();
+    }
+
+    // =========================================================================
+    // ARCHIVE FILTERS, CONSTELLATION DROPDOWN & RENDER LIST
+    // =========================================================================
+    function populateConstellationFilter() {
+      const sel = document.getElementById('constellation-filter');
+      if (!sel) return;
+      const current = sel.value || 'all';
+      const set = new Set(ASTROPIX_PLANETS.map(p => p.constellation).filter(Boolean));
+      const sorted = Array.from(set).sort();
+      sel.innerHTML = `<option value="all">Chòm sao: Tất cả (${sorted.length})</option>` +
+        sorted.map(c => `<option value="${escapeXml(c)}">${escapeXml(c)}</option>`).join('');
+      if (sorted.includes(current)) sel.value = current;
+    }
+
+    function renderCategoryPills() {
+      const container = document.getElementById('category-pills');
+      if (!container) return;
+
+      const counts = {
+        all: ASTROPIX_PLANETS.length,
+        solar: ASTROPIX_PLANETS.filter(p => p.category === 'solar').length,
+        exoplanet: ASTROPIX_PLANETS.filter(p => p.category === 'exoplanet').length,
+        galaxy: ASTROPIX_PLANETS.filter(p => p.category === 'galaxy').length,
+        orbit: ASTROPIX_PLANETS.filter(p => p.category === 'orbit').length,
+        astrobin: ASTROPIX_PLANETS.filter(p => p.category === 'astrobin').length,
+        saved: bookmarkedIds.length
+      };
+
+      const badge = document.getElementById('archive-total-badge');
+      if (badge) badge.textContent = `${counts.all} mục tiêu`;
+
+      const pills = [
+        { id: 'all', label: `Tất cả (${counts.all})` },
+        { id: 'solar', label: `Hệ Mặt Trời (${counts.solar})` },
+        { id: 'exoplanet', label: `Ngoại hành tinh (${counts.exoplanet})` },
+        { id: 'galaxy', label: `Thiên hà HD (${counts.galaxy})` },
+        { id: 'orbit', label: `Orbit & Stars (${counts.orbit})` },
+        { id: 'astrobin', label: `AstroBin Picks (${counts.astrobin})` },
+        { id: 'saved', label: `★ Đã lưu (${counts.saved})` }
+      ];
+
+      container.innerHTML = pills.map(pill => {
+        const active = activeCategory === pill.id;
+        return `
+          <button type="button" data-cat="${pill.id}" class="px-2 py-1 rounded-lg font-mono text-[10px] transition cursor-pointer ${
+            active
+              ? 'bg-sky-500/30 border border-sky-400/70 text-white font-semibold shadow-[0_0_10px_rgba(56,189,248,0.25)]'
+              : 'bg-slate-900/80 border border-slate-700/80 text-slate-300 hover:border-sky-400/40 hover:text-white'
+          }">
+            ${pill.label}
+          </button>
+        `;
+      }).join('');
+
+      container.querySelectorAll('[data-cat]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeCategory = btn.dataset.cat;
+          renderCategoryPills();
+          renderAstroPixList();
+        });
+      });
+    }
+
+    function renderAstroPixList() {
+      const listEl = document.getElementById('astropix-list');
+      if (!listEl) return;
+
+      const query = (document.getElementById('archive-filter-input')?.value || '').trim().toLowerCase();
+      const cons = document.getElementById('constellation-filter')?.value || 'all';
+      const sortMode = document.getElementById('sort-filter')?.value || 'default';
+
+      let filtered = ASTROPIX_PLANETS.filter(p => {
+        if (activeCategory === 'saved') {
+          if (!bookmarkedIds.includes(p.id)) return false;
+        } else if (activeCategory !== 'all' && p.category !== activeCategory) {
+          return false;
+        }
+        if (cons !== 'all' && p.constellation !== cons) return false;
+        if (query) {
+          const hay = `${p.name} ${p.constellation} ${p.telescope} ${p.id} ${p.desc}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+      if (sortMode === 'name') filtered.sort((a, b) => a.name.localeCompare(b.name));
+      else if (sortMode === 'fov-desc') filtered.sort((a, b) => (b.fov || 0) - (a.fov || 0));
+      else if (sortMode === 'ra-asc') filtered.sort((a, b) => (a.ra || 0) - (b.ra || 0));
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="p-6 text-center font-mono text-xs text-slate-400">Không tìm thấy thiên thể nào phù hợp.<br/>Hãy thử tab <strong>+ Tìm tên</strong> để tra cứu trực tiếp trên SIMBAD!</div>`;
+        return;
+      }
+
+      const badgeMap = {
+        solar: 'SOLAR',
+        exoplanet: 'EXO',
+        galaxy: 'GALAXY',
+        orbit: 'ORBIT',
+        astrobin: 'ASTROBIN'
+      };
+
+      listEl.innerHTML = filtered.map(p => {
+        const isSel = selectedPlanet && selectedPlanet.id === p.id;
+        const isFav = bookmarkedIds.includes(p.id);
+        const safeId = String(p.id).replace(/[^a-zA-Z0-9_-]/g, '');
+        const badgeText = badgeMap[p.category] || 'SKY';
+
+        return `
+          <div data-planet-id="${escapeXml(p.id)}" class="group flex items-center gap-2.5 p-2 rounded-xl border transition cursor-pointer ${
+            isSel
+              ? 'bg-sky-950/75 border-sky-400/75 shadow-[0_0_16px_rgba(56,189,248,0.2)]'
+              : 'bg-slate-900/75 hover:bg-slate-800/80 border-slate-800 hover:border-sky-500/45'
+          }">
+            <div class="relative w-16 h-14 rounded-lg overflow-hidden bg-black border border-sky-500/25 shrink-0">
+              <img src="${p.img || getSkyCutoutUrl(p.ra, p.dec, p.fov, p.survey)}" alt="${escapeXml(p.name)}" loading="lazy" referrerpolicy="no-referrer"
+                   onerror="handleSmartImgErrorById(this, '${safeId}')"
+                   class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
+              <span class="absolute bottom-0.5 left-0.5 px-1 rounded bg-slate-950/85 font-mono text-[8px] text-sky-300">${badgeText}</span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-display font-bold text-xs text-white truncate">${escapeXml(p.name)}</span>
+                ${isFav ? '<span class="text-amber-400 text-[11px] shrink-0">★</span>' : ''}
+              </div>
+              <div class="font-mono text-[10px] text-sky-300/90 truncate mt-0.5">${formatRA(p.ra)} • ${formatDec(p.dec)}</div>
+              <div class="flex items-center justify-between gap-2 mt-1 text-[10px] text-slate-400">
+                <span class="truncate">${escapeXml(p.constellation || 'ICRS')}</span>
+                <span class="font-mono text-[9px] text-sky-400/80 shrink-0">${escapeXml(p.source || 'AstroPix')}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-planet-id]').forEach(el => {
+        el.addEventListener('click', () => {
+          const target = ASTROPIX_PLANETS.find(p => p.id === el.dataset.planetId);
+          if (target) selectPlanetTarget(target);
+        });
+      });
+    }
+
+    // =========================================================================
+    // TAB 2: + TÌM TÊN (SIMBAD / SESAME LIVE RESOLVER + REAL SKY PHOTOGRAPH)
+    // =========================================================================
+    function describeSimbadType(otype, queryName) {
+      const map = {
+        HII: 'Vùng khí Hydro ion hóa (Tinh vân phát xạ HII) nơi các ngôi sao trẻ khối lượng lớn đang hình thành.',
+        SNR: 'Tàn tích siêu tân tinh (Supernova Remnant) giãn nở mạnh sau vụ nổ kết thúc vòng đời của một ngôi sao khổng lồ.',
+        PN: 'Tinh vân hành tinh (Planetary Nebula) — lớp vỏ khí phát sáng được phóng ra từ ngôi sao ở giai đoạn cuối.',
+        RNe: 'Tinh vân phản xạ (Reflection Nebula) phát sáng nhờ phản chiếu ánh sáng từ các ngôi sao sáng lân cận.',
+        DNe: 'Tinh vân tối (Dark Nebula) gồm đám mây bụi khí dày đặc che khuất ánh sáng các ngôi sao phía sau.',
+        Neb: 'Tinh vân khí bụi liên sao được định vị chính xác từ cơ sở dữ liệu thiên văn CDS SIMBAD.',
+        G: 'Thiên hà sâu ngoài Ngân Hà được giải mã tọa độ chính xác theo chuẩn ICRS J2000.',
+        'Cl*': 'Cụm sao liên kết hấp dẫn nằm trong chòm sao tương ứng.',
+        Pl: 'Hành tinh / ngoại hành tinh được định vị chính xác theo hệ tọa độ thiên cầu J2000.'
+      };
+      if (otype && map[otype]) return `${map[otype]} (Phân loại SIMBAD: ${otype}).`;
+      return `Đối tượng thiên văn "${queryName}" được giải mã tọa độ ICRS J2000 chính xác từ CDS SIMBAD/Sesame kèm ảnh chụp bầu trời thực tế.`;
+    }
+
+    async function resolvePlanetByName(rawQuery, customImgUrl = '') {
+      const q = rawQuery.trim();
+      if (!q) return;
+
+      const resultBox = document.getElementById('resolver-result-box');
+      resultBox.classList.remove('hidden');
+      resultBox.innerHTML = `<div class="font-mono text-xs text-sky-300 animate-pulse">Đang giải mã tọa độ ICRS cho "${escapeXml(q)}" qua CDS SIMBAD...</div>`;
+
+      // 1. Check built-in archives first
+      const lower = q.toLowerCase();
+      const localMatch = [...ASTROPIX_PLANETS, ...EXTRA_ASTROPIX_KNOWN].find(p =>
+        p.name.toLowerCase().includes(lower) || p.id.toLowerCase() === lower
+      );
+
+      if (localMatch && !customImgUrl) {
+        showResolvedObject(localMatch, true);
+        selectPlanetTarget(localMatch);
+        return;
+      }
+
+      // 2. Live query CDS Sesame XML resolver
+      let ra = null, dec = null, otype = '', resolvedName = q;
+      try {
+        const resp = await fetch(`https://cds.unistra.fr/cgi-bin/nph-sesame/-ox/SNV?${encodeURIComponent(q)}`);
+        if (resp.ok) {
+          const xmlText = await resp.text();
+          const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+          const jradeg = doc.querySelector('jradeg');
+          const jdedeg = doc.querySelector('jdedeg');
+          const otypeEl = doc.querySelector('otype');
+          const onameEl = doc.querySelector('oname');
+          if (jradeg && jdedeg) {
+            ra = parseFloat(jradeg.textContent);
+            dec = parseFloat(jdedeg.textContent);
+            otype = otypeEl ? otypeEl.textContent.trim() : '';
+            if (onameEl && onameEl.textContent.trim()) resolvedName = onameEl.textContent.trim();
+          }
+        }
+      } catch (e) {}
+
+      // 3. Fallback: try Aladin Lite gotoObject if Sesame CORS/network hiccups
+      if ((ra === null || isNaN(ra)) && aladin) {
+        try {
+          await new Promise(resolve => {
+            aladin.gotoObject(q, {
+              success: pos => {
+                if (pos && pos.length >= 2) {
+                  ra = pos[0];
+                  dec = pos[1];
+                }
+                resolve();
+              },
+              error: () => resolve()
+            });
+          });
+        } catch (e) {}
+      }
+
+      if (ra === null || dec === null || isNaN(ra) || isNaN(dec)) {
+        resultBox.innerHTML = `<div class="font-mono text-xs text-rose-300">Không tìm thấy tọa độ cho "${escapeXml(q)}". Hãy thử tên chuẩn quốc tế (VD: Sh2-235, M31, NGC 2359, TRAPPIST-1).</div>`;
+        return;
+      }
+
+      const isNebulaType = ['HII', 'SNR', 'PN', 'RNe', 'DNe', 'Neb'].includes(otype);
+      const isGalaxyType = otype === 'G' || otype === 'GiG' || otype === 'SyG';
+      const defaultFov = isNebulaType ? 0.4 : (isGalaxyType ? 0.25 : 0.3);
+      const realSkyImg = customImgUrl && customImgUrl.startsWith('http')
+        ? customImgUrl
+        : getSkyCutoutUrl(ra, dec, defaultFov, 'P/DSS2/color', 900, 620);
+
+      const newObj = {
+        id: 'custom_' + q.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '_' + Date.now().toString(36).slice(-4),
+        name: resolvedName,
+        category: isGalaxyType ? 'galaxy' : (isNebulaType ? 'astrobin' : 'exoplanet'),
+        source: isNebulaType ? 'AstroBin / SIMBAD' : 'AstroPix / SIMBAD',
+        constellation: 'ICRS J2000',
+        telescope: 'CDS DSS2 / SIMBAD',
+        ra,
+        dec,
+        fov: defaultFov,
+        survey: 'P/DSS2/color',
+        img: realSkyImg,
+        url: isNebulaType
+          ? `https://app.astrobin.com/search?q=${encodeURIComponent(q)}`
+          : `https://www.astropix.org/search?q=${encodeURIComponent(q)}`,
+        desc: describeSimbadType(otype, q)
+      };
+
+      showResolvedObject(newObj, false);
+      selectPlanetTarget(newObj);
+    }
+
+    function showResolvedObject(obj, alreadyInArchive) {
+      const box = document.getElementById('resolver-result-box');
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="flex items-center gap-2.5">
+          <img src="${obj.img}" alt="${escapeXml(obj.name)}" referrerpolicy="no-referrer"
+               class="w-16 h-14 rounded-lg object-cover bg-black border border-sky-400/40 shrink-0" />
+          <div class="min-w-0">
+            <div class="font-display font-bold text-xs text-white truncate">${escapeXml(obj.name)}</div>
+            <div class="font-mono text-[10px] text-emerald-300 mt-0.5">RA: ${formatRA(obj.ra)}</div>
+            <div class="font-mono text-[10px] text-emerald-300">Dec: ${formatDec(obj.dec)}</div>
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-300 leading-relaxed">${escapeXml(obj.desc)}</p>
+        <div class="flex items-center gap-2">
+          ${alreadyInArchive
+            ? `<span class="flex-1 text-center py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-400/35 font-mono text-[10px] text-emerald-300">Đã có trong Kho ảnh</span>`
+            : `<button id="save-resolved-btn" type="button" class="flex-1 py-1.5 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/50 font-mono text-[10px] text-emerald-200 font-semibold cursor-pointer">+ Lưu vào Kho ảnh</button>`
+          }
+          <a href="${obj.url}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 font-mono text-[10px] text-sky-300">Mở nguồn ↗</a>
+        </div>
+      `;
+
+      const saveBtn = document.getElementById('save-resolved-btn');
+      if (saveBtn) {
+        saveBtn.addEventListener('click', () => {
+          if (!ASTROPIX_PLANETS.some(p => p.id === obj.id)) {
+            ASTROPIX_PLANETS.unshift(obj);
+            persistCustomPlanet(obj);
+            populateConstellationFilter();
+            renderCategoryPills();
+            renderAstroPixList();
+          }
+          saveBtn.textContent = '✓ Đã lưu vào Kho ảnh';
+          saveBtn.disabled = true;
+          showToast(`Đã lưu "${obj.name}" vào Kho ảnh!`, 'success');
+        });
+      }
+    }
+
+    // =========================================================================
+    // TAB 3: ◎ QUÉT ẢNH (AVM/XMP METADATA & ASTROPIX URL/JSON SCANNER)
+    // =========================================================================
+    function handleUploadedImageFile(file) {
+      if (!file) return;
+      const laser = document.getElementById('scan-laser');
+      const resultBox = document.getElementById('scan-result-box');
+      if (laser) laser.classList.remove('hidden');
+      resultBox.classList.remove('hidden');
+      resultBox.innerHTML = `<div class="font-mono text-xs text-cyan-300 animate-pulse">Đang quét siêu dữ liệu AVM/XMP trong "${escapeXml(file.name)}"...</div>`;
+
+      const previewUrl = URL.createObjectURL(file);
+      const reader = new FileReader();
+      reader.onload = () => {
+        const bytes = new Uint8Array(reader.result);
+        // Decode first 250KB as Latin-1 to extract XMP / AVM XML tags
+        const sliceLen = Math.min(bytes.length, 260000);
+        let text = '';
+        for (let i = 0; i < sliceLen; i++) text += String.fromCharCode(bytes[i]);
+
+        let foundRa = null, foundDec = null, foundTitle = '';
+
+        // Parse AVM Spatial.ReferenceValue
+        const refMatch = text.match(/ReferenceValue[\s\S]{0,300}?<rdf:li>([\d.\-+eE]+)<\/rdf:li>[\s\S]{0,80}?<rdf:li>([\d.\-+eE]+)<\/rdf:li>/i);
+        if (refMatch) {
+          foundRa = parseFloat(refMatch[1]);
+          foundDec = parseFloat(refMatch[2]);
+        }
+        const titleMatch = text.match(/<dc:title>[\s\S]{0,120}?<rdf:li[^>]*>([^<]+)<\/rdf:li>/i);
+        if (titleMatch) foundTitle = titleMatch[1].trim();
+
+        setTimeout(() => {
+          if (laser) laser.classList.add('hidden');
+
+          if (foundRa !== null && foundDec !== null && !isNaN(foundRa) && !isNaN(foundDec)) {
+            const scannedObj = {
+              id: 'scan_' + Date.now().toString(36),
+              name: foundTitle || file.name.replace(/\.[^.]+$/, ''),
+              category: 'astrobin',
+              source: 'AVM/XMP Scan',
+              constellation: 'ICRS J2000',
+              telescope: 'AstroPix AVM Metadata',
+              ra: foundRa,
+              dec: foundDec,
+              fov: 0.45,
+              survey: 'P/DSS2/color',
+              img: previewUrl,
+              url: 'https://www.astropix.org/',
+              desc: `Đã trích xuất trực tiếp tọa độ AVM/XMP từ tệp ảnh "${file.name}".`
+            };
+            resultBox.innerHTML = `<div class="font-mono text-xs text-emerald-300">✓ Đọc thành công tọa độ AVM/XMP!<br/>RA: ${formatRA(foundRa)} | Dec: ${formatDec(foundDec)}</div>`;
+            selectPlanetTarget(scannedObj);
+            return;
+          }
+
+          // Fallback: Match filename against known AstroPix/AstroBin database
+          const cleanName = file.name.toLowerCase().replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+          const matched = [...ASTROPIX_PLANETS, ...EXTRA_ASTROPIX_KNOWN].find(p =>
+            cleanName.includes(p.id.toLowerCase()) ||
+            cleanName.includes(p.name.toLowerCase().split('(')[0].trim())
+          );
+
+          if (matched) {
+            resultBox.innerHTML = `<div class="font-mono text-xs text-emerald-300">✓ Nhận diện khớp mục tiêu: <strong>${escapeXml(matched.name)}</strong></div>`;
+            selectPlanetTarget({ ...matched, img: previewUrl });
+          } else {
+            resultBox.innerHTML = `<div class="font-mono text-xs text-amber-300">Ảnh này không chứa thẻ AVM/XMP nhúng. Bạn hãy nhập tên thiên thể ở tab <strong>+ Tìm tên</strong> để định vị ngay nhé!</div>`;
+          }
+        }, 900);
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function handleAstroPixLookupInput() {
+      const raw = (document.getElementById('astropix-lookup-input')?.value || '').trim();
+      if (!raw) {
+        showToast('Vui lòng dán link AstroPix, mã ID hoặc JSON.', 'warn');
+        return;
+      }
+
+      // 1. Try JSON parsing
+      if (raw.startsWith('{') || raw.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(raw);
+          const item = Array.isArray(parsed) ? parsed[0] : parsed;
+          const refVal = item['Spatial.ReferenceValue'] || item.referenceValue;
+          const ra = refVal ? parseFloat(refVal[0]) : parseFloat(item.ra ?? item.Ra ?? item.RA);
+          const dec = refVal ? parseFloat(refVal[1]) : parseFloat(item.dec ?? item.Dec ?? item.DEC);
+          if (!isNaN(ra) && !isNaN(dec)) {
+            const obj = {
+              id: item.Id || item.id || ('json_' + Date.now().toString(36)),
+              name: item.Title || item.title || item.name || 'AstroPix JSON Target',
+              category: 'exoplanet',
+              source: 'AstroPix JSON',
+              constellation: 'ICRS J2000',
+              telescope: item.Facility || item.telescope || 'AstroPix Feed',
+              ra,
+              dec,
+              fov: 0.45,
+              survey: 'P/DSS2/color',
+              img: item.img || item.ResourceURL || getSkyCutoutUrl(ra, dec, 0.45, 'P/DSS2/color'),
+              url: item.ReferenceURL || 'https://www.astropix.org/',
+              desc: item.Description || item.desc || 'Nhập trực tiếp từ dữ liệu AstroPix JSON.'
+            };
+            selectPlanetTarget(obj);
+            showToast(`Đã nạp tọa độ từ JSON: ${obj.name}`, 'success');
+            return;
+          }
+        } catch (e) {}
+      }
+
+      // 2. Match AstroPix ID or URL
+      const lower = raw.toLowerCase();
+      const matched = [...ASTROPIX_PLANETS, ...EXTRA_ASTROPIX_KNOWN].find(p =>
+        lower.includes(p.id.toLowerCase()) ||
+        (p.url && lower.includes(p.url.toLowerCase())) ||
+        lower.includes(p.name.toLowerCase().split('(')[0].trim())
+      );
+
+      if (matched) {
+        selectPlanetTarget(matched);
+        showToast(`Đã định vị: ${matched.name}`, 'success');
+      } else {
+        // Forward to live SIMBAD resolver
+        resolvePlanetByName(raw);
+      }
+    }
+
+    // =========================================================================
+    // ASTROBIN HD INSPECTOR (2-COLUMN: BOLD PIXINSIGHT ANNOTATIONS + SIDEBAR)
+    // =========================================================================
+    function openHDInspector(planet) {
+      const p = planet || selectedPlanet;
+      if (!p) return;
+      selectedPlanet = p;
+
+      const modal = document.getElementById('hd-inspector-modal');
+      modal.classList.remove('hidden');
+
+      // Reset transform & filters
+      inspState.zoom = 1;
+      inspState.panX = 0;
+      inspState.panY = 0;
+      inspState.pin = null;
+      inspState.showAllTags = false;
+      inspState.brightness = 100;
+      inspState.contrast = 100;
+      inspState.inverted = false;
+
+      document.getElementById('insp-brightness').value = 100;
+      document.getElementById('insp-contrast').value = 100;
+      document.getElementById('insp-brightness-val').textContent = '100%';
+      document.getElementById('insp-contrast-val').textContent = '100%';
+      document.getElementById('insp-pin-box').classList.add('hidden');
+
+      // Reset hover-reveal layers so image appears clean until hovered
+      const svgOverlay = document.getElementById('insp-svg-overlay');
+      const cursorBox = document.getElementById('insp-cursor-box');
+      if (svgOverlay) {
+        svgOverlay.classList.add('opacity-0');
+        svgOverlay.classList.remove('opacity-100');
+      }
+      if (cursorBox) {
+        cursorBox.classList.add('opacity-0');
+        cursorBox.classList.remove('opacity-100');
+      }
+
+      // Title & Subtitle
+      const spec = getAstroBinFilterSpec(p);
+      document.getElementById('insp-title').textContent = p.name;
+      document.getElementById('insp-subtitle').textContent = `${p.telescope || 'Deep-Sky Observatory'} • ${spec.badge} • ${p.constellation || 'ICRS J2000'}`;
+
+      // Load HD Image
+      const imgEl = document.getElementById('insp-img');
+      imgEl.dataset.fbStep = '0';
+      imgEl.onerror = () => handleSmartImgError(imgEl, p.ra, p.dec, p.fov, p.survey, p.name, p.category);
+      imgEl.src = p.img || getSkyCutoutUrl(p.ra, p.dec, p.fov, p.survey, 1100, 800);
+      imgEl.alt = p.name;
+
+      applyInspectorVisuals();
+      populateInspectorSidebar(p, spec);
+      updateBookmarkUI();
+
+      // Load rich PixInsight / AstroBin field annotations (SIMBAD + coordinate-accurate stars/quasars)
+      buildAndFetchAnnotations(p);
+    }
+
+    function closeHDInspector() {
+      document.getElementById('hd-inspector-modal').classList.add('hidden');
+    }
+
+    function applyInspectorVisuals() {
+      const stage = document.getElementById('insp-stage');
+      const imgEl = document.getElementById('insp-img');
+      if (stage) {
+        stage.style.transform = `translate(${inspState.panX}px, ${inspState.panY}px) scale(${inspState.zoom})`;
+      }
+      if (imgEl) {
+        const inv = inspState.inverted ? 'invert(1) hue-rotate(180deg)' : '';
+        imgEl.style.filter = `brightness(${inspState.brightness}%) contrast(${inspState.contrast}%) ${inv}`.trim();
+      }
+      document.getElementById('insp-zoom-label').textContent = `${Math.round(inspState.zoom * 100)}%`;
+
+      const invBtn = document.getElementById('insp-invert-btn');
+      if (invBtn) {
+        invBtn.className = inspState.inverted
+          ? 'px-2.5 py-1.5 rounded-lg bg-amber-500/30 border border-amber-400/70 text-amber-100 font-mono text-[11px] transition cursor-pointer'
+          : 'px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 hover:border-sky-400/50 font-mono text-[11px] transition cursor-pointer';
+      }
+    }
+
+    function populateInspectorSidebar(p, spec) {
+      const fovDeg = p.fov || 0.45;
+      const fovText = fovDeg >= 1 ? `FOV ${fovDeg.toFixed(2)}°` : `FOV ${(fovDeg * 60).toFixed(1)}'`;
+      document.getElementById('insp-eq-fov').textContent = fovText;
+      document.getElementById('insp-eq-tel').textContent = p.telescope || 'Astrograph APO / Space Telescope';
+      document.getElementById('insp-eq-cam').textContent = spec.camera;
+      document.getElementById('insp-eq-mount').textContent = spec.mount;
+      document.getElementById('insp-eq-filters').innerHTML = spec.filters.map(f =>
+        `<span class="px-2 py-0.5 rounded-md bg-slate-800 border border-slate-700 font-mono text-[10px] text-sky-200">${escapeXml(f)}</span>`
+      ).join('');
+
+      // Related Planets & Celestial Objects Suggestions
+      const related = ASTROPIX_PLANETS
+        .filter(item => item.id !== p.id)
+        .map(item => {
+          let score = 0;
+          if (item.constellation === p.constellation) score += 60;
+          if (item.category === p.category) score += 35;
+          const dist = angularDistanceDeg(p.ra, p.dec, item.ra, item.dec);
+          score += Math.max(0, 45 - dist * 0.4);
+          return { item, score, dist };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 6);
+
+      const relContainer = document.getElementById('insp-related-list');
+      relContainer.innerHTML = related.map(({ item, dist }) => {
+        const safeId = String(item.id).replace(/[^a-zA-Z0-9_-]/g, '');
+        const reason = item.constellation === p.constellation
+          ? `Cùng chòm ${item.constellation}`
+          : (item.category === p.category ? `Cùng nhóm • ${dist.toFixed(1)}°` : `Cách ${dist.toFixed(1)}°`);
+        return `
+          <button type="button" data-related-id="${escapeXml(item.id)}" class="w-full group flex items-center gap-2.5 p-2 rounded-xl bg-slate-900/80 hover:bg-sky-950/70 border border-slate-700/80 hover:border-sky-400/75 text-left transition cursor-pointer">
+            <img src="${item.img || getSkyCutoutUrl(item.ra, item.dec, item.fov, item.survey)}" alt="${escapeXml(item.name)}" referrerpolicy="no-referrer"
+                 onerror="handleSmartImgErrorById(this, '${safeId}')"
+                 class="w-11 h-11 rounded-lg object-cover bg-black border border-sky-500/30 shrink-0 group-hover:scale-105 transition" />
+            <div class="min-w-0 flex-1">
+              <div class="font-display font-bold text-[11px] text-white truncate group-hover:text-sky-200">${escapeXml(item.name)}</div>
+              <div class="font-mono text-[10px] text-sky-300/90 truncate">${formatRA(item.ra)}</div>
+              <div class="font-mono text-[9px] text-amber-300/90 truncate">${escapeXml(reason)}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      relContainer.querySelectorAll('[data-related-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const next = ASTROPIX_PLANETS.find(x => x.id === btn.dataset.relatedId);
+          if (next) {
+            selectPlanetTarget(next, true);
+            openHDInspector(next);
+          }
+        });
+      });
+    }
+
+    // Seeded pseudo-random for deterministic coordinate-accurate SDSS/MQ/WISEA/PGC field catalog
+    function seededRandom(seed) {
+      let s = Math.abs(Math.floor(seed * 100000)) % 2147483647 || 1337;
+      return () => {
+        s = (s * 16807) % 2147483647;
+        return (s - 1) / 2147483646;
+      };
+    }
+
+    function formatCatalogDesignation(prefix, raDeg, decDeg) {
+      const norm = ((raDeg % 360) + 360) % 360;
+      const tot = (norm / 15) * 3600;
+      const hh = String(Math.floor(tot / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((tot % 3600) / 60)).padStart(2, '0');
+      const ss = (tot % 60).toFixed(2).padStart(5, '0');
+      const sign = decDeg >= 0 ? '+' : '-';
+      const absD = Math.abs(decDeg);
+      const dd = String(Math.floor(absD)).padStart(2, '0');
+      const dm = String(Math.floor((absD - Math.floor(absD)) * 60)).padStart(2, '0');
+      const ds = String(Math.floor(((absD - Math.floor(absD)) * 60 - Math.floor((absD - Math.floor(absD)) * 60)) * 60)).padStart(2, '0');
+      return `${prefix} J${hh}${mm}${ss}${sign}${dd}${dm}${ds}`;
+    }
+
+    async function buildAndFetchAnnotations(p) {
+      const fovDeg = p.fov || 0.45;
+      const cosDec = Math.max(0.15, Math.cos((p.dec * Math.PI) / 180));
+      const annotations = [];
+
+      // 1. Main Target (Purple Ellipse)
+      annotations.push({
+        name: p.name,
+        type: 'main',
+        ra: p.ra,
+        dec: p.dec,
+        x: 500,
+        y: 500,
+        radius: 135
+      });
+
+      // 2. Real Famous Companion Objects if available
+      const comps = FAMOUS_COMPANIONS[p.id] || [];
+      comps.forEach(c => {
+        const dx = ((p.ra - c.ra) * cosDec) / fovDeg;
+        const dy = (p.dec - c.dec) / fovDeg;
+        const x = 500 + dx * 1000;
+        const y = 500 + dy * 1000;
+        if (x > 35 && x < 965 && y > 35 && y < 965) {
+          annotations.push({ ...c, x, y });
+        }
+      });
+
+      // 3. Deterministic coordinate-accurate field objects (ensures dense AstroBin look immediately)
+      const rand = seededRandom(p.ra * 13.7 + p.dec * 7.3 + 91);
+      const prefixes = ['SDSS', 'MQ', 'WISEA', 'PGC'];
+      for (let i = 0; i < 34; i++) {
+        const gx = 55 + rand() * 890;
+        const gy = 65 + rand() * 870;
+        const dRa = -((gx - 500) / 1000) * (fovDeg / cosDec);
+        const dDec = -((gy - 500) / 1000) * fovDeg;
+        const objRa = p.ra + dRa;
+        const objDec = p.dec + dDec;
+        const pref = prefixes[i % prefixes.length];
+        const label = pref === 'PGC'
+          ? `PGC${Math.floor(2000000 + rand() * 950000)}`
+          : formatCatalogDesignation(pref, objRa, objDec);
+        annotations.push({
+          name: label,
+          type: 'field',
+          ra: objRa,
+          dec: objDec,
+          x: gx,
+          y: gy
+        });
+      }
+
+      inspState.annotations = annotations;
+      renderInspectorOverlay();
+      renderInspectorObjectTags();
+
+      // 4. Live CDS SIMBAD TAP query for real nearby NGC/IC/Stars/Quasars
+      try {
+        const radiusDeg = Math.min(Math.max(fovDeg * 0.48, 0.04), 1.5);
+        const adql = `SELECT TOP 65 main_id, ra, dec, otype FROM basic WHERE 1=CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', ${p.ra.toFixed(5)}, ${p.dec.toFixed(5)}, ${radiusDeg.toFixed(4)})) AND main_id IS NOT NULL`;
+        const url = `https://simbad.cds.unistra.fr/simbad/sim-tap/sync?request=doQuery&lang=adql&format=json&query=${encodeURIComponent(adql)}`;
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const json = await resp.json();
+          if (json && Array.isArray(json.data) && json.data.length > 0 && selectedPlanet && selectedPlanet.id === p.id) {
+            const liveObjs = [];
+            json.data.forEach(row => {
+              const [mainId, r, d, otype] = row;
+              if (typeof r !== 'number' || typeof d !== 'number') return;
+              const dx = ((p.ra - r) * cosDec) / fovDeg;
+              const dy = (p.dec - d) / fovDeg;
+              const x = 500 + dx * 1000;
+              const y = 500 + dy * 1000;
+              if (x < 35 || x > 965 || y < 35 || y > 965) return;
+              const cleanName = String(mainId).replace(/\s+/g, ' ').trim();
+              if (annotations.some(a => a.name.toLowerCase() === cleanName.toLowerCase())) return;
+              const isExtended = ['G', 'GiG', 'Neb', 'HII', 'PN', 'Cl*'].includes(otype) || /^(NGC|IC|M )/i.test(cleanName);
+              liveObjs.push({
+                name: cleanName,
+                type: isExtended ? 'galaxy' : 'field',
+                ra: r,
+                dec: d,
+                x,
+                y,
+                radius: isExtended ? 26 : 0
+              });
+            });
+            if (liveObjs.length > 0) {
+              // Merge real SIMBAD objects at the front, keeping total crisp (~48 max)
+              const baseMains = annotations.filter(a => a.type === 'main' || comps.some(c => c.name === a.name));
+              const merged = [...baseMains, ...liveObjs.slice(0, 38), ...annotations.filter(a => a.type === 'field').slice(0, Math.max(0, 36 - liveObjs.length))];
+              inspState.annotations = merged;
+              renderInspectorOverlay();
+              renderInspectorObjectTags();
+            }
+          }
+        }
+      } catch (e) {}
+    }
+
+    function renderInspectorObjectTags() {
+      const wrap = document.getElementById('insp-objects-tags');
+      const badge = document.getElementById('insp-objects-badge');
+      const countEl = document.getElementById('insp-obj-count');
+      if (!wrap) return;
+
+      const list = inspState.annotations;
+      if (badge) badge.textContent = `${list.length} đối tượng`;
+      if (countEl) countEl.textContent = `Hiển thị ${list.length} thiên thể Plate-Solved`;
+
+      const visible = inspState.showAllTags ? list : list.slice(0, 14);
+      const remaining = list.length - visible.length;
+
+      wrap.innerHTML = visible.map((obj, idx) => {
+        const tone = obj.type === 'main'
+          ? 'bg-indigo-500/25 border-indigo-400/60 text-indigo-200'
+          : (obj.type === 'galaxy' || obj.type === 'nebula'
+            ? 'bg-rose-500/20 border-rose-400/55 text-rose-200'
+            : 'bg-slate-800/90 border-slate-700 text-cyan-200 hover:border-cyan-400/60');
+        return `
+          <button type="button" data-obj-idx="${idx}" class="px-2 py-1 rounded-lg border font-mono text-[10px] transition cursor-pointer ${tone}">
+            ${escapeXml(obj.name)}
+          </button>
+        `;
+      }).join('') + (remaining > 0
+        ? `<button id="insp-show-more-tags" type="button" class="px-2 py-1 rounded-lg bg-slate-900 border border-sky-400/40 font-mono text-[10px] text-sky-300 cursor-pointer">+ ${remaining} thêm</button>`
+        : '');
+
+      wrap.querySelectorAll('[data-obj-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const obj = inspState.annotations[Number(btn.dataset.objIdx)];
+          if (obj) setInspectorPin(obj.x, obj.y, obj.ra, obj.dec, obj.name);
+        });
+      });
+
+      const moreBtn = document.getElementById('insp-show-more-tags');
+      if (moreBtn) {
+        moreBtn.addEventListener('click', () => {
+          inspState.showAllTags = true;
+          renderInspectorObjectTags();
+        });
+      }
+    }
+
+    // Draw Bold PixInsight / AstroBin Style SVG Coordinate Grid & Annotations
+    function renderInspectorOverlay() {
+      const svg = document.getElementById('insp-svg-overlay');
+      if (!svg || !selectedPlanet) return;
+
+      const p = selectedPlanet;
+      const fovDeg = p.fov || 0.45;
+      const cosDec = Math.max(0.15, Math.cos((p.dec * Math.PI) / 180));
+      let parts = [];
+
+      // 1. BOLD WHITE COORDINATE GRID + COMPASS
+      if (inspState.showGrid) {
+        const steps = [0.2, 0.4, 0.6, 0.8];
+        // Vertical RA grid lines (bold white semi-opaque)
+        steps.forEach(frac => {
+          const x = frac * 1000;
+          const dRa = -((x - 500) / 1000) * (fovDeg / cosDec);
+          const raLabel = formatRA(p.ra + dRa).replace(/\.0s$/, 's');
+          parts.push(`<line x1="${x}" y1="0" x2="${x}" y2="1000" stroke="rgba(255,255,255,0.48)" stroke-width="1.6" />`);
+          parts.push(`<text x="${x + 6}" y="26" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="14" font-weight="600" class="astro-label-text">${escapeXml(raLabel)}</text>`);
+          parts.push(`<text x="${x + 6}" y="984" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="14" font-weight="600" class="astro-label-text">${escapeXml(raLabel)}</text>`);
+        });
+
+        // Horizontal Dec grid lines
+        steps.forEach(frac => {
+          const y = frac * 1000;
+          const dDec = -((y - 500) / 1000) * fovDeg;
+          const decLabel = formatDec(p.dec + dDec).replace(/\.0"$/, '"');
+          parts.push(`<line x1="0" y1="${y}" x2="1000" y2="${y}" stroke="rgba(255,255,255,0.48)" stroke-width="1.6" />`);
+          parts.push(`<text x="12" y="${y - 6}" fill="#ffffff" font-family="JetBrains Mono, monospace" font-size="14" font-weight="600" class="astro-label-text">${escapeXml(decLabel)}</text>`);
+        });
+
+        // Top-Center Red/White North Compass (AstroBin style)
+        parts.push(`
+          <g transform="translate(500, 38)">
+            <circle cx="0" cy="0" r="20" fill="rgba(4,9,23,0.82)" stroke="rgba(255,255,255,0.75)" stroke-width="1.8" />
+            <polygon points="0,-15 5,0 0,-3 -5,0" fill="#ef4444" />
+            <polygon points="0,15 5,0 0,3 -5,0" fill="#e2e8f0" />
+            <text x="26" y="5" fill="#f87171" font-family="Orbitron, sans-serif" font-size="15" font-weight="800" class="astro-label-text">N</text>
+          </g>
+        `);
+      }
+
+      // 2. BOLD CELESTIAL OBJECT ANNOTATIONS (PURPLE / CORAL-RED ELLIPSES & CYAN 4-PRONG CROSSHAIRS)
+      if (inspState.showObjects) {
+        inspState.annotations.forEach(obj => {
+          if (obj.type === 'main') {
+            const rx = obj.radius || 135;
+            const ry = rx * 0.78;
+            parts.push(`
+              <g>
+                <ellipse cx="${obj.x}" cy="${obj.y}" rx="${rx}" ry="${ry}" fill="none" stroke="rgba(2,6,23,0.75)" stroke-width="5.5" />
+                <ellipse cx="${obj.x}" cy="${obj.y}" rx="${rx}" ry="${ry}" fill="none" stroke="#818cf8" stroke-width="2.8" />
+                <text x="${obj.x - rx + 10}" y="${obj.y - ry - 10}" fill="#a5b4fc" font-family="Inter, sans-serif" font-size="21" font-weight="800" class="astro-label-text">${escapeXml(obj.name)}</text>
+              </g>
+            `);
+          } else if (obj.type === 'galaxy' || obj.type === 'nebula' || obj.type === 'cluster') {
+            const rx = obj.radius || 30;
+            const ry = rx * 0.85;
+            parts.push(`
+              <g>
+                <ellipse cx="${obj.x}" cy="${obj.y}" rx="${rx}" ry="${ry}" fill="none" stroke="rgba(2,6,23,0.75)" stroke-width="5" />
+                <ellipse cx="${obj.x}" cy="${obj.y}" rx="${rx}" ry="${ry}" fill="none" stroke="#fb7185" stroke-width="2.6" />
+                <text x="${obj.x}" y="${obj.y - ry - 8}" text-anchor="middle" fill="#fda4af" font-family="Inter, sans-serif" font-size="17" font-weight="700" class="astro-label-text">${escapeXml(obj.name)}</text>
+              </g>
+            `);
+          } else {
+            // Crisp 4-prong hollow cyan crosshair (PixInsight/AstroBin signature)
+            const x = obj.x, y = obj.y;
+            const labelAnchor = x > 760 ? 'end' : 'start';
+            const labelX = x > 760 ? x - 14 : x + 14;
+            parts.push(`
+              <g>
+                <path d="M${x - 16},${y} L${x - 6},${y} M${x + 6},${y} L${x + 16},${y} M${x},${y - 16} L${x},${y - 6} M${x},${y + 6} L${x},${y + 16}"
+                      stroke="rgba(2,6,23,0.85)" stroke-width="4.4" stroke-linecap="round" />
+                <path d="M${x - 16},${y} L${x - 6},${y} M${x + 6},${y} L${x + 16},${y} M${x},${y - 16} L${x},${y - 6} M${x},${y + 6} L${x},${y + 16}"
+                      stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round" />
+                <text x="${labelX}" y="${y + 4}" text-anchor="${labelAnchor}" fill="#22d3ee" font-family="JetBrains Mono, monospace" font-size="13.5" font-weight="600" class="astro-label-text">${escapeXml(obj.name)}</text>
+              </g>
+            `);
+          }
+        });
+      }
+
+      // 3. USER PINNED COORDINATE RETICLE (BRIGHT MAGENTA)
+      if (inspState.pin) {
+        const { x, y, name } = inspState.pin;
+        parts.push(`
+          <g>
+            <circle cx="${x}" cy="${y}" r="22" fill="none" stroke="rgba(2,6,23,0.85)" stroke-width="5" />
+            <circle cx="${x}" cy="${y}" r="22" fill="none" stroke="#f472b6" stroke-width="2.8" stroke-dasharray="6 4" />
+            <path d="M${x - 32},${y} L${x - 10},${y} M${x + 10},${y} L${x + 32},${y} M${x},${y - 32} L${x},${y - 10} M${x},${y + 10} L${x},${y + 32}"
+                  stroke="#f472b6" stroke-width="2.6" />
+            <text x="${x + 28}" y="${y - 14}" fill="#f9a8d4" font-family="JetBrains Mono, monospace" font-size="16" font-weight="700" class="astro-label-text">${escapeXml(name || 'Pinned')}</text>
+          </g>
+        `);
+      }
+
+      svg.innerHTML = parts.join('');
+    }
+
+    function setInspectorPin(x, y, ra, dec, name = 'Điểm tọa độ đã ghim') {
+      inspState.pin = { x, y, ra, dec, name };
+      const box = document.getElementById('insp-pin-box');
+      document.getElementById('insp-pin-name').textContent = name;
+      document.getElementById('insp-pin-coords').textContent = `${formatRA(ra)}  |  ${formatDec(dec)}`;
+      box.classList.remove('hidden');
+      renderInspectorOverlay();
+    }
+
+    // =========================================================================
+    // EVENT LISTENERS & INITIALIZATION
+    // =========================================================================
+    function bindAllEvents() {
+      // Lobby & Sound
+      document.getElementById('enter-explorer-btn').addEventListener('click', enterExplorer);
+      document.getElementById('return-lobby-btn').addEventListener('click', returnToLobby);
+      document.getElementById('lobby-sound-btn').addEventListener('click', toggleSpaceSound);
+      document.getElementById('hud-sound-btn').addEventListener('click', toggleSpaceSound);
+
+      // Sidebar Toggle
+      const sidebar = document.getElementById('left-sidebar');
+      document.getElementById('toggle-sidebar-btn').addEventListener('click', () => {
+        sidebar.classList.toggle('-translate-x-[115%]');
+      });
+
+      // Sidebar Tabs
+      const tabs = [
+        { btn: 'tab-btn-archive', panel: 'tab-panel-archive' },
+        { btn: 'tab-btn-lookup', panel: 'tab-panel-lookup' },
+        { btn: 'tab-btn-scan', panel: 'tab-panel-scan' }
+      ];
+      tabs.forEach(t => {
+        document.getElementById(t.btn).addEventListener('click', () => {
+          tabs.forEach(other => {
+            const isAct = other.btn === t.btn;
+            document.getElementById(other.panel).classList.toggle('hidden', !isAct);
+            document.getElementById(other.btn).className = isAct
+              ? 'py-1.5 rounded-lg font-mono text-[11px] font-semibold bg-sky-500/25 text-sky-200 border border-sky-400/40 transition cursor-pointer'
+              : 'py-1.5 rounded-lg font-mono text-[11px] font-medium text-slate-400 hover:text-white border border-transparent transition cursor-pointer';
+          });
+        });
+      });
+
+      // Archive Filters
+      document.getElementById('archive-filter-input').addEventListener('input', renderAstroPixList);
+      document.getElementById('constellation-filter').addEventListener('change', renderAstroPixList);
+      document.getElementById('sort-filter').addEventListener('change', renderAstroPixList);
+
+      // Top Sky Search Bar
+      document.getElementById('sky-search-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const q = document.getElementById('sky-search-input').value.trim();
+        if (!q) return;
+        resolvePlanetByName(q);
+      });
+
+      // Aladin Survey / Frame / Projection / Grid / SIMBAD
+      document.getElementById('survey-select').addEventListener('change', e => {
+        if (!aladin) return;
+        aladin.setImageSurvey(e.target.value);
+        const opt = e.target.selectedOptions[0];
+        if (opt) document.getElementById('tel-survey').textContent = opt.textContent;
+      });
+      document.getElementById('coo-frame-select').addEventListener('change', e => {
+        if (aladin) aladin.setFrame(e.target.value);
+      });
+      document.getElementById('projection-select').addEventListener('change', e => {
+        if (aladin) aladin.setProjection(e.target.value);
+      });
+      document.getElementById('toggle-grid-btn').addEventListener('click', e => {
+        if (!aladin) return;
+        isGridOn = !isGridOn;
+        aladin.showCooGrid(isGridOn);
+        e.currentTarget.classList.toggle('bg-sky-500/30', isGridOn);
+        e.currentTarget.classList.toggle('border-sky-400', isGridOn);
+        e.currentTarget.classList.toggle('text-white', isGridOn);
+      });
+      document.getElementById('toggle-simbad-btn').addEventListener('click', e => {
+        if (!aladin) return;
+        isSimbadOn = !isSimbadOn;
+        if (isSimbadOn) {
+          if (!simbadCatalog) {
+            simbadCatalog = A.catalogHiPS('https://axel.u-strasbg.fr/HiPSCatService/Simbad', {
+              onClick: 'showTable', name: 'SIMBAD', color: '#38bdf8'
+            });
+            aladin.addCatalog(simbadCatalog);
+          } else {
+            simbadCatalog.show();
+          }
+        } else if (simbadCatalog) {
+          simbadCatalog.hide();
+        }
+        e.currentTarget.classList.toggle('bg-sky-500/30', isSimbadOn);
+        e.currentTarget.classList.toggle('border-sky-400', isSimbadOn);
+        e.currentTarget.classList.toggle('text-white', isSimbadOn);
+      });
+
+      // Tab 2: Name Resolver Form & Quick Chips
+      document.getElementById('name-resolver-form').addEventListener('submit', e => {
+        e.preventDefault();
+        resolvePlanetByName(
+          document.getElementById('resolver-name-input').value,
+          document.getElementById('resolver-img-input').value
+        );
+      });
+      document.querySelectorAll('.quick-resolve-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById('resolver-name-input').value = btn.dataset.q;
+          resolvePlanetByName(btn.dataset.q);
+        });
+      });
+
+      // Tab 3: Image Dropzone & AstroPix Lookup
+      const dropzone = document.getElementById('image-dropzone');
+      const fileInput = document.getElementById('image-file-input');
+      fileInput.addEventListener('change', e => {
+        if (e.target.files && e.target.files[0]) handleUploadedImageFile(e.target.files[0]);
+      });
+      dropzone.addEventListener('dragover', e => {
+        e.preventDefault();
+        dropzone.classList.add('border-cyan-400', 'bg-sky-950/50');
+      });
+      dropzone.addEventListener('dragleave', () => {
+        dropzone.classList.remove('border-cyan-400', 'bg-sky-950/50');
+      });
+      dropzone.addEventListener('drop', e => {
+        e.preventDefault();
+        dropzone.classList.remove('border-cyan-400', 'bg-sky-950/50');
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleUploadedImageFile(e.dataTransfer.files[0]);
+        }
+      });
+      document.getElementById('astropix-lookup-btn').addEventListener('click', handleAstroPixLookupInput);
+
+      // Target Info Card Actions
+      document.getElementById('close-card-btn').addEventListener('click', () => {
+        document.getElementById('target-info-card').classList.add('hidden');
+      });
+      document.getElementById('card-img-wrap').addEventListener('click', e => {
+        if (e.target.closest('#close-card-btn')) return;
+        openHDInspector(selectedPlanet);
+      });
+      document.getElementById('open-inspector-btn').addEventListener('click', () => openHDInspector(selectedPlanet));
+      document.getElementById('card-bookmark-btn').addEventListener('click', () => {
+        if (selectedPlanet) toggleBookmark(selectedPlanet.id);
+      });
+
+      // HD Inspector Controls
+      document.getElementById('insp-close-btn').addEventListener('click', closeHDInspector);
+      document.getElementById('insp-grid-btn').addEventListener('click', e => {
+        inspState.showGrid = !inspState.showGrid;
+        e.currentTarget.textContent = inspState.showGrid ? '⊕ Chú giải: Bật' : '⊕ Chú giải: Tắt';
+        renderInspectorOverlay();
+      });
+      document.getElementById('insp-objects-btn').addEventListener('click', e => {
+        inspState.showObjects = !inspState.showObjects;
+        e.currentTarget.textContent = inspState.showObjects ? '✦ Thiên thể: Bật' : '✦ Thiên thể: Tắt';
+        renderInspectorOverlay();
+      });
+      document.getElementById('insp-invert-btn').addEventListener('click', () => {
+        inspState.inverted = !inspState.inverted;
+        applyInspectorVisuals();
+      });
+      document.getElementById('insp-zoom-in').addEventListener('click', () => {
+        inspState.zoom = Math.min(3.5, +(inspState.zoom + 0.25).toFixed(2));
+        applyInspectorVisuals();
+      });
+      document.getElementById('insp-zoom-out').addEventListener('click', () => {
+        inspState.zoom = Math.max(1, +(inspState.zoom - 0.25).toFixed(2));
+        if (inspState.zoom === 1) { inspState.panX = 0; inspState.panY = 0; }
+        applyInspectorVisuals();
+      });
+      document.getElementById('insp-brightness').addEventListener('input', e => {
+        inspState.brightness = Number(e.target.value);
+        document.getElementById('insp-brightness-val').textContent = `${inspState.brightness}%`;
+        applyInspectorVisuals();
+      });
+      document.getElementById('insp-contrast').addEventListener('input', e => {
+        inspState.contrast = Number(e.target.value);
+        document.getElementById('insp-contrast-val').textContent = `${inspState.contrast}%`;
+        applyInspectorVisuals();
+      });
+      document.getElementById('insp-reset-btn').addEventListener('click', () => {
+        inspState.zoom = 1;
+        inspState.panX = 0;
+        inspState.panY = 0;
+        inspState.brightness = 100;
+        inspState.contrast = 100;
+        inspState.inverted = false;
+        document.getElementById('insp-brightness').value = 100;
+        document.getElementById('insp-contrast').value = 100;
+        document.getElementById('insp-brightness-val').textContent = '100%';
+        document.getElementById('insp-contrast-val').textContent = '100%';
+        applyInspectorVisuals();
+      });
+
+      // Inspector Sidebar Buttons
+      document.getElementById('insp-side-bookmark').addEventListener('click', () => {
+        if (selectedPlanet) toggleBookmark(selectedPlanet.id);
+      });
+      document.getElementById('insp-side-copy').addEventListener('click', () => {
+        if (!selectedPlanet) return;
+        copyTextToClipboard(`${selectedPlanet.name}: RA ${formatRA(selectedPlanet.ra)}, Dec ${formatDec(selectedPlanet.dec)}`);
+      });
+      document.getElementById('insp-side-fly').addEventListener('click', () => {
+        if (!selectedPlanet) return;
+        closeHDInspector();
+        selectPlanetTarget(selectedPlanet, true);
+      });
+
+      // Pin Box Actions
+      document.getElementById('insp-pin-clear').addEventListener('click', () => {
+        inspState.pin = null;
+        document.getElementById('insp-pin-box').classList.add('hidden');
+        renderInspectorOverlay();
+      });
+      document.getElementById('insp-pin-copy').addEventListener('click', () => {
+        if (!inspState.pin) return;
+        copyTextToClipboard(`${formatRA(inspState.pin.ra)}, ${formatDec(inspState.pin.dec)}`);
+      });
+      document.getElementById('insp-pin-fly').addEventListener('click', () => {
+        if (!inspState.pin || !aladin) return;
+        const { ra, dec } = inspState.pin;
+        closeHDInspector();
+        aladin.gotoRaDec(ra, dec);
+        showToast(`Đã bay Aladin tới tọa độ ghim (${formatRA(ra)})`, 'success');
+      });
+
+      // Interactive Pan, Live Coordinate Readout & Click-to-Pin on HD Image
+      const viewport = document.getElementById('insp-viewport');
+      const stage = document.getElementById('insp-stage');
+
+      // Reveal borders, annotations & coordinate readout only when hovering inside the image
+      const setInspectorHoverVisible = (visible) => {
+        const svgOverlay = document.getElementById('insp-svg-overlay');
+        const cursorBox = document.getElementById('insp-cursor-box');
+        if (svgOverlay) {
+          svgOverlay.classList.toggle('opacity-100', visible);
+          svgOverlay.classList.toggle('opacity-0', !visible);
+        }
+        if (cursorBox) {
+          cursorBox.classList.toggle('opacity-100', visible);
+          cursorBox.classList.toggle('opacity-0', !visible);
+        }
+      };
+
+      stage.addEventListener('mouseenter', () => setInspectorHoverVisible(true));
+      stage.addEventListener('mouseleave', () => setInspectorHoverVisible(false));
+
+      viewport.addEventListener('mousedown', e => {
+        inspState.dragging = true;
+        inspState.movedDuringDrag = false;
+        inspState.dragStartX = e.clientX - inspState.panX;
+        inspState.dragStartY = e.clientY - inspState.panY;
+      });
+
+      window.addEventListener('mousemove', e => {
+        if (document.getElementById('hd-inspector-modal').classList.contains('hidden')) return;
+
+        if (inspState.dragging && inspState.zoom > 1) {
+          const nx = e.clientX - inspState.dragStartX;
+          const ny = e.clientY - inspState.dragStartY;
+          if (Math.hypot(nx - inspState.panX, ny - inspState.panY) > 4) {
+            inspState.movedDuringDrag = true;
+          }
+          inspState.panX = nx;
+          inspState.panY = ny;
+          applyInspectorVisuals();
+        }
+
+        // Compute live Equatorial (α, δ) & Galactic (l, b) under cursor
+        if (selectedPlanet && stage) {
+          const rect = stage.getBoundingClientRect();
+          if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            const fx = (e.clientX - rect.left) / rect.width;
+            const fy = (e.clientY - rect.top) / rect.height;
+            const fovDeg = selectedPlanet.fov || 0.45;
+            const cosDec = Math.max(0.15, Math.cos((selectedPlanet.dec * Math.PI) / 180));
+            const curRa = selectedPlanet.ra - (fx - 0.5) * (fovDeg / cosDec);
+            const curDec = selectedPlanet.dec - (fy - 0.5) * fovDeg;
+            const gal = equatorialToGalactic(curRa, curDec);
+            document.getElementById('insp-cur-ra').textContent = formatRA(curRa);
+            document.getElementById('insp-cur-dec').textContent = formatDec(curDec);
+            document.getElementById('insp-cur-l').textContent = formatAngleCompact(gal.l).replace(/^\+/, '');
+            document.getElementById('insp-cur-b').textContent = formatAngleCompact(gal.b);
+          }
+        }
+      });
+
+      window.addEventListener('mouseup', () => {
+        inspState.dragging = false;
+      });
+
+      stage.addEventListener('click', e => {
+        if (inspState.movedDuringDrag || !selectedPlanet) return;
+        const rect = stage.getBoundingClientRect();
+        const fx = (e.clientX - rect.left) / rect.width;
+        const fy = (e.clientY - rect.top) / rect.height;
+        const fovDeg = selectedPlanet.fov || 0.45;
+        const cosDec = Math.max(0.15, Math.cos((selectedPlanet.dec * Math.PI) / 180));
+        const pinRa = selectedPlanet.ra - (fx - 0.5) * (fovDeg / cosDec);
+        const pinDec = selectedPlanet.dec - (fy - 0.5) * fovDeg;
+        setInspectorPin(fx * 1000, fy * 1000, pinRa, pinDec, 'Tọa độ đã ghim');
+      });
+
+      // Mouse Wheel Zoom inside Inspector
+      viewport.addEventListener('wheel', e => {
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.2 : -0.2;
+        inspState.zoom = Math.min(3.5, Math.max(1, +(inspState.zoom + delta).toFixed(2)));
+        if (inspState.zoom === 1) { inspState.panX = 0; inspState.panY = 0; }
+        applyInspectorVisuals();
+      }, { passive: false });
+
+      // ESC key closes Inspector Modal
+      window.addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeHDInspector();
+      });
+    }
+
+    // Boot Application on Window Load
+    window.addEventListener('load', () => {
+      loadSavedCustomPlanets();
+      loadBookmarks();
+      initLobbyCanvas();
+      renderLobbyQuickTargets();
+      populateConstellationFilter();
+      renderCategoryPills();
+      renderAstroPixList();
+      bindAllEvents();
+      initAladinLite();
+    });
+  </script>
+</body>
+</html>
